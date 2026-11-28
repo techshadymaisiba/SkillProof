@@ -1,0 +1,86 @@
+:root {
+  --sp-ink: #1b2430;
+  --sp-paper: #edf0f2;
+  --sp-pencil: #f2b90f;
+  --sp-ok: #2e7d5b;
+  --sp-error: #b3412f;
+  --sp-muted: #56626f;
+  --sp-rule: #c9d0d6;
+}
+
+body {
+  background: var(--sp-paper);
+  color: var(--sp-ink);
+  font-family: 'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif;
+}
+
+.sp-page {
+  min-height: 100vh;
+}
+
+/* A tape-measure strip: the one memorable element on the page. */
+.sp-ruler {
+  height: 28px;
+  background:
+    repeating-linear-gradient(90deg, var(--sp-ink) 0 2px, transparent 2px 80px) bottom / 100% 20px no-repeat,
+    repeating-linear-gradient(90deg, var(--sp-ink) 0 1px, transparent 1px 16px) bottom / 100% 11px no-repeat,
+    var(--sp-pencil);
+  border-bottom: 2px solid var(--sp-ink);
+}
+
+.sp-main {
+  padding-top: 5rem;
+  padding-bottom: 4rem;
+}
+
+.sp-wordmark {
+  font-size: clamp(3rem, 9vw, 5.5rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin: 0;
+}
+
+.sp-tagline {
+  font-size: 1.35rem;
+  color: var(--sp-muted);
+  margin: 1rem 0 3.5rem;
+  max-width: 28ch;
+}
+
+.sp-status {
+  border-left: 4px solid var(--sp-ink);
+  padding-left: 1.25rem;
+}
+
+.sp-status-title {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+}
+
+.sp-status-row + .sp-status-row {
+  margin-top: 1rem;
+}
+
+.sp-status-icon {
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+.sp-status-ok .sp-status-icon { color: var(--sp-ok); }
+.sp-status-error .sp-status-icon { color: var(--sp-error); }
+.sp-status-pending .sp-status-icon { color: var(--sp-muted); }
+
+.sp-status-detail {
+  color: var(--sp-muted);
+  font-size: 0.95rem;
+}
+
+.sp-note {
+  margin: 2.5rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--sp-rule);
+  color: var(--sp-muted);
+  font-size: 0.9rem;
+}
