@@ -35,7 +35,15 @@ The long-term goal is for workers to have profiles containing verified work hist
 skillproof/
 ├── backend/                 Django project
 │   ├── config/              Settings, root URLs, WSGI/ASGI
-│   ├── core/                Small app holding the health-check endpoint
+│   ├── core/                Health-check endpoint
+│   ├── accounts/            Future user accounts, authentication, roles (empty for now)
+│   ├── workers/             Worker profiles
+│   │   ├── models.py        WorkerProfile
+│   │   ├── validators.py    Phone, photo and name validation
+│   │   ├── admin.py         Django Admin configuration
+│   │   ├── serializers.py   DRF serializer (not yet exposed by any endpoint)
+│   │   ├── migrations/
+│   │   └── tests/
 │   ├── manage.py
 │   └── requirements.txt
 ├── frontend/                React application (Vite)
@@ -94,6 +102,64 @@ npm run dev
 ```
 
 The frontend runs at <http://localhost:5173>. The landing page shows whether the frontend is running and whether it can reach the backend. In development, Vite forwards requests to `/api` to Django, so no CORS setup is needed.
+
+## Backend apps and data model
+
+| App        | Purpose |
+| ---------- | ------- |
+| `core`     | Health-check endpoint used by the landing page. |
+| `accounts` | Reserved for user accounts, authentication and roles. Empty for now; SkillProof uses Django's built-in `User`. |
+| `workers`  | Worker profiles, and later worker skills and professional information. |
+
+### WorkerProfile
+
+Professional information about a skilled worker, linked one-to-one to Django's `User` (`user.worker_profile`). Credentials, email and password stay on `User`.
+
+| Field                 | Notes |
+| --------------------- | ----- |
+| `user`                | One-to-one with `User`; deleting the user deletes the profile |
+| `professional_name`   | Required, up to 100 characters, cannot be whitespace only |
+| `profile_photo`       | Optional image: JPG, PNG or WebP, up to 2 MB |
+| `headline`            | Optional, up to 150 characters |
+| `bio`                 | Optional, up to 2000 characters |
+| `location`            | Optional, up to 100 characters |
+| `phone_number`        | Optional; optional `+`, then 7 to 15 digits (spaces, dashes and brackets allowed) |
+| `years_of_experience` | Whole number from 0 to 60, default 0 |
+| `availability_status` | `available` (default), `busy` or `unavailable`; labels come from `WorkerProfile.AvailabilityStatus` |
+| `created_at`, `updated_at` | Set automatically |
+
+Validation runs through Django forms (including the admin) and `full_clean()`. Saving a model directly does not validate, which is standard Django behaviour. Uploaded photos are stored in `backend/media/` (ignored by Git).
+
+`workers/serializers.py` holds a DRF serializer as groundwork for the future API. No worker endpoints exist yet.
+
+### Database migrations
+
+Run from `backend/` with the virtual environment active:
+
+```bash
+python manage.py makemigrations   # after changing a model
+python manage.py migrate          # apply migrations to db.sqlite3
+```
+
+Never edit `db.sqlite3` by hand. Migration files are committed; `db.sqlite3` is not.
+
+### Django Admin
+
+```bash
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+Sign in at <http://127.0.0.1:8000/admin/>. Under **Workers > Worker profiles** you can add and edit profiles (create the `User` first, or pick an existing one). The list shows name, location, experience, availability and creation date. You can search by name, location, phone, username or email, and filter by availability or creation date.
+
+### Tests
+
+```bash
+cd backend
+python manage.py test
+```
+
+The tests in `workers/tests/` cover profile creation, the link to `User`, validation (experience, name, bio, phone, photo), availability choices, `__str__` and the serializer.
 
 ## Configuration
 

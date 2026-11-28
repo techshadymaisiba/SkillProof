@@ -39,6 +39,8 @@ INSTALLED_APPS = [
     "rest_framework",
     # Local
     "core",
+    "accounts",
+    "workers",
 ]
 
 MIDDLEWARE = [
@@ -113,3 +115,9 @@ USE_TZ = True
 # --- Static files -----------------------------------------------------------
 
 STATIC_URL = "static/"
+
+
+# --- User-uploaded media (e.g. worker profile photos) -----------------------
+
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "media"
