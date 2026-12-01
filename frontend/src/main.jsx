@@ -7,11 +7,14 @@ import 'bootstrap-icons/font/bootstrap-icons.css'
 import './index.css'
 
 import App from './App.jsx'
+import AuthProvider from './auth/AuthProvider.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 )

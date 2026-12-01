@@ -2,7 +2,7 @@
 
 > Proof of skill beyond the certificate.
 
-**Status: early development.** The foundation, worker profile model and authentication API exist. There is no login screen or other user interface yet.
+**Status: early development.** The foundation, worker profile model, authentication API and the React sign-up and login experience exist. There are no dashboards, job records or other features yet.
 
 ## What is SkillProof?
 
@@ -24,7 +24,7 @@ The long-term goal is for workers to have profiles containing verified work hist
 
 | Layer    | Technology |
 | -------- | ---------- |
-| Frontend | React (Vite), Bootstrap 5, Bootstrap Icons, React Router, Axios |
+| Frontend | React (Vite), Bootstrap 5, Bootstrap Icons, React Router, Axios; tests with Vitest and Testing Library |
 | Backend  | Django, Django REST Framework, djangorestframework-simplejwt (JWT) |
 | Database | SQLite |
 | Tooling  | Git, GitHub |
@@ -54,6 +54,16 @@ skillproof/
 │   ├── manage.py
 │   └── requirements.txt
 ├── frontend/                React application (Vite)
+│   ├── .env.example         Frontend environment variables
+│   └── src/
+│       ├── api/             client.js (Axios, token refresh), auth.js (endpoints), errors.js
+│       ├── auth/            AuthProvider, useAuth, ProtectedRoute, PublicOnlyRoute,
+│       │                    tokenStore.js, roles.js
+│       ├── components/      Navbar, Footer, Layout, navigation.js, ui/ (loading, errors,
+│       │                    notices, empty state, form fields)
+│       ├── pages/           Landing, Register, Login, Account, NotFound
+│       ├── test/            Test setup and an in-memory fake of the API (tests only)
+│       └── index.css        Design tokens and Bootstrap overrides
 ├── .gitignore
 ├── LICENSE
 └── README.md
@@ -91,7 +101,9 @@ npm install        # first time only
 npm run dev
 ```
 
-The frontend runs at <http://localhost:5173>. In development, Vite forwards requests to `/api` to Django, so no CORS setup is needed.
+The frontend runs at <http://localhost:5173>. In development, Vite forwards `/api` (and `/admin`, `/static`) to Django on port 8000, so no CORS setup is needed. Start the backend first.
+
+The API address comes from `VITE_API_BASE_URL` (default `/api`). You only need a `.env.local` file if you want to change it; see [Configuration](#configuration).
 
 ## Account architecture
 
@@ -176,6 +188,70 @@ curl http://127.0.0.1:8000/api/auth/me/ \
 - Tokens are signed with `DJANGO_SECRET_KEY`. Outside `DEBUG` the app refuses to start without a key of at least 32 characters.
 - Refresh tokens are not rotated or blacklisted, and there is no logout endpoint yet; both belong to a later phase.
 
+## Frontend authentication
+
+The React app talks to the Django API described above. Nothing is mocked in the app itself.
+
+### Screens
+
+- **Home** (`/`): public landing page. The examples on it are labelled illustrative.
+- **Register** (`/register`): choose Worker or Customer, then username, email, password and confirmation. `/register?role=worker` or `?role=customer` preselects the role. Administrator is not offered, and the backend would reject it anyway.
+- **Log in** (`/login`): username and password, with show/hide password and an optional "keep me signed in on this device".
+- **Account** (`/account`): protected. Shows the signed-in user's basic account information and role.
+- Navigation shows Home, How it works, Log in and Join SkillProof to visitors. Signed-in users get Account, their username and role, and Log out. Administrators also get a link to Django Admin.
+
+The backend accepts the same four fields for workers and customers, so the registration form has no worker-only or customer-only fields. Login uses the username; the backend does not support logging in with an email address.
+
+### Flow
+
+1. **Register.** `POST /api/auth/register/` creates the account. The backend does not sign the user in, so the app sends them to the login page with a confirmation and their username filled in.
+2. **Log in.** `POST /api/auth/login/` returns an access and a refresh token. The app then calls `GET /api/auth/me/` to load the user and their role.
+3. **Use the app.** Every API call sends `Authorization: Bearer <access token>`.
+4. **Renew.** If a call returns 401, the app calls `POST /api/auth/refresh/` once, then retries the original request. Simultaneous failures share one refresh, and a request is never retried twice, so there are no refresh loops.
+5. **End.** If the refresh token is rejected, the session is cleared and the person is sent to the login page with a notice. If the refresh fails only because the network is down, the session is kept. Log out discards the tokens on this device.
+6. **Reload.** On page load the app uses the stored refresh token to restore the session.
+
+### Token handling
+
+The Django API returns tokens in the JSON response and does not use cookies, so HttpOnly cookies are not available without changing the backend. The app therefore does this:
+
+| Token | Where it lives | Why |
+| ----- | -------------- | --- |
+| Access token (15 minutes by default) | In memory only; lost on reload | Never written to storage |
+| Refresh token (7 days by default) | `sessionStorage` by default, or `localStorage` if "keep me signed in" is ticked | Needed to restore the session after a reload |
+| Password | Nowhere | Sent once to log in |
+
+Limitations to be aware of:
+
+- Browser storage is readable by any script on the page. A cross-site scripting (XSS) flaw could steal the refresh token. In-memory access tokens reduce the exposure, but this is weaker than an HttpOnly cookie. The usual mitigations are a strict Content-Security-Policy and not rendering untrusted HTML; React escapes output by default.
+- There is no logout endpoint. Logging out discards the tokens in the browser, but a copied refresh token stays valid on the server until it expires. Token rotation and a blacklist would fix this and belong to a later phase.
+- Moving to HttpOnly cookies later means a backend change plus CSRF protection; the frontend keeps all token handling in `src/auth/tokenStore.js` and `src/api/client.js`, so the change would be contained.
+
+### Route protection
+
+`ProtectedRoute` sends signed-out visitors to the login page and returns them to the page they wanted afterwards. It also accepts a role list, for example `<ProtectedRoute roles={[ROLES.WORKER]} />`, and shows a "not available for your account" page to other roles. No role-specific pages exist yet, so only the plain signed-in check is used today; the role check is covered by tests. This only improves the interface: the backend enforces permissions on every request.
+
+### API endpoints used
+
+| Endpoint | Used for |
+| -------- | -------- |
+| `POST /api/auth/register/` | Registration |
+| `POST /api/auth/login/` | Login |
+| `POST /api/auth/refresh/` | Silent renewal and session restore |
+| `GET /api/auth/me/` | Loading the current user |
+| `GET /api/health/` | Not used by the app screens |
+
+### Trying it out
+
+1. Start the backend and frontend as described above.
+2. Open <http://localhost:5173>, choose **Join as a worker**, and fill in the form. You land on the login page.
+3. Log in. The Account page shows your username, role and status.
+4. Reload the page: you stay signed in. Choose **Log out** (in the menu on a phone): you return to the login page.
+5. Try the error paths: a wrong password, a username that already exists, mismatched passwords, or opening `/account` while signed out.
+6. To see an administrator, run `python manage.py createsuperuser` in `backend/`, then log in with it. The navigation shows the Administrator role and a Django Admin link.
+
+The backend limits login and registration to a handful of attempts per minute per IP, so repeated testing can show a "Too many attempts" message. Wait a minute, or restart the Django server.
+
 ## Worker profiles
 
 `WorkerProfile` fields: `user`, `professional_name` (required, up to 100 characters), `headline` (up to 150), `bio` (up to 2000), `years_of_experience` (0 to 60), `availability_status` (`available`, `busy` or `unavailable`), `created_at`, `updated_at`. No worker endpoints exist yet; `workers/serializers.py` is groundwork for them.
@@ -212,6 +288,8 @@ To suspend someone, open their user (or account) and set the status to Suspended
 
 ## Configuration
 
+### Backend
+
 Set these environment variables for the backend. Defaults are for local development only; never commit real values.
 
 | Variable                | Default                           | Notes |
@@ -232,7 +310,17 @@ export DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
 
 On Windows PowerShell use `$env:DJANGO_SECRET_KEY = "..."`. Plain local development needs none of these.
 
+### Frontend
+
+Copy `frontend/.env.example` to `frontend/.env.local` to override a value. Vite exposes every `VITE_*` variable to the browser, so never put secrets in these files; the Django secret key must stay in the backend environment.
+
+| Variable            | Default | Notes |
+| ------------------- | ------- | ----- |
+| `VITE_API_BASE_URL` | `/api`  | Where the app finds the Django API. The default works in development through the Vite proxy, and in production behind a reverse proxy that serves both on one origin. An absolute URL such as `https://api.example.com/api` means the browser calls Django directly, which also needs CORS enabled on the backend (not set up yet). |
+
 ## Tests
+
+### Backend
 
 ```bash
 cd backend
@@ -240,6 +328,17 @@ python manage.py test
 ```
 
 The suite covers worker profile validation and role rules (`workers/tests/`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
+
+### Frontend
+
+```bash
+cd frontend
+npm test            # run once
+npm run test:watch  # re-run on change
+npm run lint
+```
+
+The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is).
 
 ## License
 

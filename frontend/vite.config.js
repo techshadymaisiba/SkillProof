@@ -1,14 +1,24 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-// In development, requests to /api are forwarded to the Django server,
-// so the frontend never needs to know the backend's address or deal with CORS.
+// In development, requests to /api are forwarded to the Django server, so the
+// frontend needs no CORS setup. /admin and /static are forwarded too so the
+// Django Admin link in the navigation works on the same origin.
+const DJANGO = 'http://127.0.0.1:8000'
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
+      '/api': DJANGO,
+      '/admin': DJANGO,
+      '/static': DJANGO,
     },
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.js'],
+    css: false,
   },
 })
