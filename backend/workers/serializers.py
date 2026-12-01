@@ -16,11 +16,8 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "professional_name",
-            "profile_photo",
             "headline",
             "bio",
-            "location",
-            "phone_number",
             "years_of_experience",
             "availability_status",
             "created_at",

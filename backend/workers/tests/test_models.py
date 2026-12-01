@@ -1,24 +1,29 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
+from accounts.choices import Role
 from workers.models import WorkerProfile
 from workers.serializers import WorkerProfileSerializer
 
 User = get_user_model()
 
 
-def make_user(username="wanjiru"):
-    return User.objects.create_user(username=username, password="not-used-in-tests")
+def make_user(username="wanjiru", role=Role.WORKER, location="Eldoret"):
+    """A user whose Account (created automatically) has the given role."""
+    user = User.objects.create_user(username=username, password="not-used-in-tests")
+    account = user.account
+    account.role = role
+    account.location = location
+    account.save()
+    return user
 
 
 def make_profile(user=None, **overrides):
     values = {
         "user": user or make_user(),
         "professional_name": "Wanjiru Electrical",
-        "location": "Eldoret",
     }
     values.update(overrides)
     return WorkerProfile.objects.create(**values)
@@ -28,7 +33,6 @@ class WorkerProfileCreationTests(TestCase):
     def test_profile_can_be_created(self):
         profile = make_profile(
             headline="Residential electrician",
-            phone_number="+254 712 345 678",
             years_of_experience=8,
         )
         profile.full_clean()
@@ -88,32 +92,22 @@ class WorkerProfileValidationTests(TestCase):
     def test_overlong_bio_is_rejected(self):
         self.assertInvalid(self.build(bio="x" * 2001), "bio")
 
-    def test_valid_phone_formats_are_accepted(self):
-        for number in ["+254712345678", "0712 345 678", "+254-712-345-678", "(020) 123 4567"]:
-            with self.subTest(number=number):
-                self.build(phone_number=number).full_clean()
 
-    def test_invalid_phone_numbers_are_rejected(self):
-        for number in ["abc", "12345", "+", "0712 345 678 9012 3456"]:
-            with self.subTest(number=number):
-                self.assertInvalid(self.build(phone_number=number), "phone_number")
+class WorkerRoleValidationTests(TestCase):
+    def test_worker_role_can_have_a_profile(self):
+        WorkerProfile(user=make_user(role=Role.WORKER), professional_name="Ok").full_clean()
 
-    def test_phone_number_is_optional(self):
-        self.build(phone_number="").full_clean()
+    def test_customer_cannot_have_a_profile(self):
+        customer = make_user("customer1", role=Role.CUSTOMER)
+        profile = WorkerProfile(user=customer, professional_name="Nope")
+        with self.assertRaises(ValidationError) as ctx:
+            profile.full_clean()
+        self.assertIn("user", ctx.exception.message_dict)
 
-    def test_photo_with_wrong_extension_is_rejected(self):
-        photo = SimpleUploadedFile("cv.pdf", b"data", content_type="application/pdf")
-        self.assertInvalid(self.build(profile_photo=photo), "profile_photo")
-
-    def test_oversized_photo_is_rejected(self):
-        photo = SimpleUploadedFile(
-            "big.png", b"0" * (2 * 1024 * 1024 + 1), content_type="image/png"
-        )
-        self.assertInvalid(self.build(profile_photo=photo), "profile_photo")
-
-    def test_small_photo_with_allowed_extension_passes_validators(self):
-        photo = SimpleUploadedFile("me.jpg", b"0" * 1024, content_type="image/jpeg")
-        self.build(profile_photo=photo).full_clean()
+    def test_admin_cannot_have_a_profile(self):
+        admin = make_user("admin1", role=Role.ADMIN)
+        with self.assertRaises(ValidationError):
+            WorkerProfile(user=admin, professional_name="Nope").full_clean()
 
 
 class AvailabilityStatusTests(TestCase):
@@ -144,11 +138,11 @@ class AvailabilityStatusTests(TestCase):
 
 
 class WorkerProfileStringTests(TestCase):
-    def test_str_includes_name_and_location(self):
+    def test_str_includes_name_and_account_location(self):
         self.assertEqual(str(make_profile()), "Wanjiru Electrical (Eldoret)")
 
     def test_str_without_location_is_just_the_name(self):
-        profile = make_profile(location="")
+        profile = make_profile(user=make_user(location=""))
         self.assertEqual(str(profile), "Wanjiru Electrical")
 
 
@@ -159,3 +153,8 @@ class WorkerProfileSerializerTests(TestCase):
         self.assertEqual(data["availability_status"], "available")
         for forbidden in ("password", "user", "username"):
             self.assertNotIn(forbidden, data)
+
+    def test_contact_fields_now_belong_to_account_only(self):
+        data = WorkerProfileSerializer(make_profile()).data
+        for moved in ("phone_number", "location", "profile_photo"):
+            self.assertNotIn(moved, data)

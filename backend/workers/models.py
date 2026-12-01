@@ -1,21 +1,21 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 
-from .validators import (
-    validate_not_blank,
-    validate_phone_number,
-    validate_photo_extension,
-    validate_photo_size,
-)
+from accounts.choices import Role
+
+from .validators import validate_not_blank
 
 
 class WorkerProfile(models.Model):
     """
     Professional information about a skilled worker.
 
-    Login credentials, email and password stay on Django's User model; this
-    model only holds what describes the person as a tradesperson.
+    Identity and contact details (phone, photo, location) and the account's
+    role and status live on accounts.Account. Only users whose role is WORKER
+    can have a profile. This model holds what describes the person as a
+    tradesperson.
     """
 
     class AvailabilityStatus(models.TextChoices):
@@ -33,12 +33,6 @@ class WorkerProfile(models.Model):
         validators=[validate_not_blank],
         help_text="The name customers know the worker by, e.g. a business name.",
     )
-    profile_photo = models.ImageField(
-        upload_to="worker_photos/",
-        blank=True,
-        validators=[validate_photo_extension, validate_photo_size],
-        help_text="JPG, PNG or WebP, up to 2 MB.",
-    )
     headline = models.CharField(
         max_length=150,
         blank=True,
@@ -48,12 +42,6 @@ class WorkerProfile(models.Model):
         blank=True,
         validators=[MaxLengthValidator(2000)],
         help_text="Up to 2000 characters.",
-    )
-    location = models.CharField(max_length=100, blank=True)
-    phone_number = models.CharField(
-        max_length=20,
-        blank=True,
-        validators=[validate_phone_number],
     )
     years_of_experience = models.PositiveSmallIntegerField(
         default=0,
@@ -71,6 +59,16 @@ class WorkerProfile(models.Model):
         ordering = ["professional_name"]
 
     def __str__(self):
-        if self.location:
-            return f"{self.professional_name} ({self.location})"
+        account = getattr(self.user, "account", None)
+        if account and account.location:
+            return f"{self.professional_name} ({account.location})"
         return self.professional_name
+
+    def clean(self):
+        super().clean()
+        if self.user_id:
+            account = getattr(self.user, "account", None)
+            if account is None or account.role != Role.WORKER:
+                raise ValidationError(
+                    {"user": "Only users with the Worker role can have a worker profile."}
+                )
