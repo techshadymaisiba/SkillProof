@@ -168,6 +168,63 @@ h1, h2, h3, h4, .sp-brand, .sp-footer-brand { font-family: var(--sp-serif); font
 .sp-dl dt { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--sp-muted); font-weight: 700; }
 .sp-dl dd { margin: 0; overflow-wrap: anywhere; }
 
+/* Worker profiles */
+.sp-avatar { display: block; flex: none; object-fit: cover; background: var(--sp-paper); border: 1px solid var(--sp-line); border-radius: 2px; box-shadow: 5px 5px 0 rgba(24, 60, 53, 0.1); }
+.sp-avatar-lg { width: 168px; height: 168px; }
+.sp-avatar-md { width: 104px; height: 104px; box-shadow: 4px 4px 0 rgba(24, 60, 53, 0.1); }
+.sp-avatar-empty { display: flex; align-items: center; justify-content: center; background: var(--sp-forest); border-color: var(--sp-forest); color: var(--sp-ivory); font-family: var(--sp-serif); font-weight: 500; letter-spacing: 0.02em; }
+.sp-avatar-lg.sp-avatar-empty { font-size: 3.4rem; }
+.sp-avatar-md.sp-avatar-empty { font-size: 2.1rem; }
+
+.sp-profile { padding-top: 2.5rem; padding-bottom: 5rem; }
+.sp-owner-bar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; justify-content: space-between; background: var(--sp-paper); border: 1px solid var(--sp-line); border-left: 4px solid var(--sp-forest); padding: 0.75rem 1rem; margin-bottom: 2rem; }
+.sp-profile-head { display: flex; flex-direction: column; gap: 1.75rem; padding-bottom: 2.5rem; border-bottom: 2px solid var(--sp-forest); }
+.sp-profile-id { min-width: 0; }
+.sp-profile-name { font-size: clamp(2rem, 6vw, 3.1rem); line-height: 1.08; margin: 0 0 0.5rem; overflow-wrap: anywhere; text-wrap: balance; }
+.sp-profile-headline { font-family: var(--sp-serif); font-style: italic; font-size: 1.3rem; line-height: 1.35; color: #3b4440; margin: 0 0 1.1rem; overflow-wrap: anywhere; }
+.sp-profile-meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1.75rem; margin: 0; padding: 0; }
+.sp-profile-meta li { display: inline-flex; align-items: center; gap: 0.45rem; overflow-wrap: anywhere; }
+.sp-profile-meta .bi-geo-alt, .sp-profile-meta .bi-briefcase { color: var(--sp-forest); }
+.sp-profile-body { padding-top: 2.5rem; }
+.sp-section-title { font-size: 1.2rem; padding-bottom: 0.6rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--sp-line); }
+.sp-bio { white-space: pre-line; overflow-wrap: anywhere; max-width: 42rem; font-size: 1.1rem; line-height: 1.75; margin: 0; }
+.sp-empty-text { color: var(--sp-muted); font-style: italic; margin: 0; }
+.sp-dl-tight { margin: 0; border-top: 0; }
+.sp-dl-tight .sp-dl-row { grid-template-columns: 1fr; gap: 0.15rem; padding: 0.75rem 0; }
+.sp-dl-tight .sp-dl-row:first-child { padding-top: 0; }
+
+.sp-avail { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; color: var(--sp-charcoal); }
+.sp-avail .bi { font-size: 0.8rem; }
+.sp-avail-available .bi { color: var(--sp-forest); }
+.sp-avail-busy .bi { color: #9c6b1a; }
+.sp-avail-unavailable .bi { color: var(--sp-muted); }
+
+.sp-editor { padding-top: 3rem; padding-bottom: 5rem; }
+.sp-intro { max-width: 40rem; font-size: 1.05rem; color: #3b4440; margin-bottom: 1.75rem; }
+.sp-form-section { padding: 1.75rem 0 0.5rem; border-top: 1px solid var(--sp-line); margin-top: 1rem; }
+.sp-form-section:first-of-type { border-top: 0; margin-top: 0; padding-top: 0.5rem; }
+.sp-form-heading { font-size: 1.2rem; margin-bottom: 1.1rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 0.9rem; }
+.sp-private-tag { font-family: var(--sp-sans); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sp-forest); }
+.sp-photo-row { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start; }
+.sp-photo-row > .flex-grow-1 { min-width: 14rem; }
+.sp-choice-compact { padding: 0.8rem 0.95rem; }
+.sp-choice-compact.is-selected::after { top: 0.7rem; right: 0.8rem; }
+.sp-over-limit { color: var(--sp-danger); font-weight: 700; }
+.sp-save { width: 100%; margin-top: 1.25rem; }
+.form-control[type='file'] { padding: 0.5rem 0.8rem; }
+
+.sp-side-panel { background: var(--sp-paper); border: 1px solid var(--sp-line); padding: 1.25rem 1.35rem; margin-bottom: 1.5rem; }
+.sp-side-title { font-size: 1.1rem; margin-bottom: 0.5rem; }
+.sp-side-text { font-size: 0.92rem; color: var(--sp-muted); }
+.sp-mini-dl { margin: 0 0 1rem; }
+.sp-mini-dl div { padding: 0.4rem 0; border-top: 1px solid var(--sp-line); }
+.sp-mini-dl dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--sp-muted); font-weight: 700; }
+.sp-mini-dl dd { margin: 0; overflow-wrap: anywhere; }
+
+.sp-callout { background: var(--sp-paper); border: 1px solid var(--sp-line); border-left: 4px solid var(--sp-amber); padding: 1.25rem 1.5rem; margin: 1.5rem 0 0; }
+.sp-callout-title { font-size: 1.25rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
+.sp-callout p { max-width: 36rem; }
+
 /* Feedback */
 .sp-loading { display: flex; align-items: center; justify-content: center; gap: 0.6rem; color: var(--sp-muted); padding: 2rem; }
 .sp-loading-page { min-height: 50vh; }
@@ -188,12 +245,21 @@ h1, h2, h3, h4, .sp-brand, .sp-footer-brand { font-family: var(--sp-serif); font
 .sp-footer-note { margin: 2.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid rgba(245, 242, 235, 0.2); font-size: 0.85rem; color: rgba(245, 242, 235, 0.75); }
 
 /* Responsive */
+@media (min-width: 576px) {
+  .sp-save { width: auto; min-width: 14rem; }
+  .sp-profile-head { flex-direction: row; gap: 2.25rem; align-items: flex-start; }
+}
+@media (max-width: 575.98px) {
+  .sp-avatar-lg { width: 120px; height: 120px; }
+  .sp-avatar-lg.sp-avatar-empty { font-size: 2.6rem; }
+}
 @media (min-width: 768px) {
   .sp-steps { grid-template-columns: repeat(2, 1fr); gap: 2rem; }
   .sp-concepts { grid-template-columns: repeat(2, 1fr); column-gap: 2rem; }
   .sp-dl-row { grid-template-columns: 11rem 1fr; gap: 1.5rem; }
 }
 @media (min-width: 992px) {
+  .sp-profile-body > aside { border-left: 1px solid var(--sp-line); padding-left: 2.25rem; }
   .sp-steps { grid-template-columns: repeat(4, 1fr); }
   .sp-hero { padding: 5.5rem 0 6rem; }
   .sp-section { padding: 6rem 0; }

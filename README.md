@@ -2,7 +2,7 @@
 
 > Proof of skill beyond the certificate.
 
-**Status: early development.** The foundation, worker profile model, authentication API and the React sign-up and login experience exist. There are no dashboards, job records or other features yet.
+**Status: early development.** Sign-up and login exist, and workers can build a professional profile that customers can view. There are no dashboards, job records, reviews or search yet.
 
 ## What is SkillProof?
 
@@ -49,7 +49,8 @@ skillproof/
 │   │   └── tests/
 │   ├── workers/             Worker profiles
 │   │   ├── models.py        WorkerProfile
-│   │   ├── admin.py, serializers.py, validators.py
+│   │   ├── views.py, urls.py, serializers.py   Profile API
+│   │   ├── admin.py, validators.py
 │   │   └── tests/
 │   ├── manage.py
 │   └── requirements.txt
@@ -61,7 +62,8 @@ skillproof/
 │       │                    tokenStore.js, roles.js
 │       ├── components/      Navbar, Footer, Layout, navigation.js, ui/ (loading, errors,
 │       │                    notices, empty state, form fields)
-│       ├── pages/           Landing, Register, Login, Account, NotFound
+│       ├── pages/           Landing, Register, Login, Account, MyProfile, PublicProfile, NotFound
+│       ├── workers/         ProfileForm, Avatar, AvailabilityBadge, profile form logic
 │       ├── test/            Test setup and an in-memory fake of the API (tests only)
 │       └── index.css        Design tokens and Bootstrap overrides
 ├── .gitignore
@@ -198,7 +200,7 @@ The React app talks to the Django API described above. Nothing is mocked in the 
 - **Register** (`/register`): choose Worker or Customer, then username, email, password and confirmation. `/register?role=worker` or `?role=customer` preselects the role. Administrator is not offered, and the backend would reject it anyway.
 - **Log in** (`/login`): username and password, with show/hide password and an optional "keep me signed in on this device".
 - **Account** (`/account`): protected. Shows the signed-in user's basic account information and role.
-- Navigation shows Home, How it works, Log in and Join SkillProof to visitors. Signed-in users get Account, their username and role, and Log out. Administrators also get a link to Django Admin.
+- Navigation shows Home, How it works, Log in and Join SkillProof to visitors. Signed-in users get Account, their username and role, and Log out; workers also get My Profile. Administrators also get a link to Django Admin.
 
 The backend accepts the same four fields for workers and customers, so the registration form has no worker-only or customer-only fields. Login uses the username; the backend does not support logging in with an email address.
 
@@ -229,7 +231,7 @@ Limitations to be aware of:
 
 ### Route protection
 
-`ProtectedRoute` sends signed-out visitors to the login page and returns them to the page they wanted afterwards. It also accepts a role list, for example `<ProtectedRoute roles={[ROLES.WORKER]} />`, and shows a "not available for your account" page to other roles. No role-specific pages exist yet, so only the plain signed-in check is used today; the role check is covered by tests. This only improves the interface: the backend enforces permissions on every request.
+`ProtectedRoute` sends signed-out visitors to the login page and returns them to the page they wanted afterwards. It also accepts a role list, for example `<ProtectedRoute roles={[ROLES.WORKER]} />`, and shows a "not available for your account" page to other roles. `/profile` uses it to keep the profile editor to workers; customers who open it see a "not available for your account" page. This only improves the interface: the backend enforces permissions on every request.
 
 ### API endpoints used
 
@@ -254,9 +256,53 @@ The backend limits login and registration to a handful of attempts per minute pe
 
 ## Worker profiles
 
-`WorkerProfile` fields: `user`, `professional_name` (required, up to 100 characters), `headline` (up to 150), `bio` (up to 2000), `years_of_experience` (0 to 60), `availability_status` (`available`, `busy` or `unavailable`), `created_at`, `updated_at`. No worker endpoints exist yet; `workers/serializers.py` is groundwork for them.
+A worker's professional identity is split across two models so nothing is stored twice:
 
-`Account` contact validation: phone is an optional `+` followed by 7 to 15 digits (spaces, dashes and brackets allowed); the photo is JPG, PNG or WebP up to 2 MB. Uploaded photos are stored in `backend/media/`, which Git ignores.
+| Stored on | Fields |
+| --------- | ------ |
+| `WorkerProfile` | professional name, headline, bio, years of experience, availability |
+| `Account` | location, phone number, profile photo |
+
+The profile API presents both together and writes the account fields through to the account in one transaction, so no migration was needed.
+
+### Endpoints
+
+| Method and URL | Who | Behaviour |
+| -------------- | --- | --------- |
+| `GET /api/workers/me/` | Worker | Own profile, including the private phone number. `404` until created |
+| `POST /api/workers/me/` | Worker | Create it (`201`). `409` if it already exists |
+| `PATCH` or `PUT /api/workers/me/` | Worker | Update your own profile (`PATCH` changes only the fields sent) |
+| `GET /api/workers/<id>/` | Anyone | Public, read-only profile |
+
+There is no `DELETE`. Requests may be JSON, or `multipart/form-data` when a photo is included.
+
+### Permissions
+
+Enforced by Django, not by the React app:
+
+- `/me/` always acts on the signed-in user, so a worker can only ever touch their own profile. Customers and administrators get `403`; signed-out visitors get `401`.
+- `/<id>/` has no write methods, so any attempt to change a profile through it returns `405`, whoever asks.
+- Sending `role`, `account_status`, `username`, `email` or `password` to the profile endpoint has no effect.
+- Profiles of suspended or deactivated accounts are not public (`404`).
+- The public response contains only the profile id, name, headline, bio, years of experience, availability, location and photo. It never includes the phone number, email, username or account status.
+
+### Validation
+
+Professional name is required (up to 100 characters, not just spaces). Headline up to 150, bio up to 2000, location up to 100. Years of experience 0 to 60. Availability must be `available`, `busy` or `unavailable`. The phone number follows the account rule (optional `+`, 7 to 15 digits). The React form repeats the simple checks for instant feedback; the backend decides.
+
+### Profile photos
+
+Uploaded as `multipart/form-data` to the same endpoint. JPG, PNG or WebP up to 2 MB, and Django checks that the file really is an image. Files are stored under `backend/media/account_photos/` (ignored by Git) and served by the development server at `/media/`; Vite forwards `/media` to Django. Replacing or removing a photo deletes the old file.
+
+### Screens and routes
+
+| Route | Who | What |
+| ----- | --- | ---- |
+| `/profile` | Workers only | "Build your professional profile" for a new worker, otherwise the edit form. Account details are shown separately; the form never touches login details |
+| `/workers/:id` | Anyone | The public profile. A worker viewing their own sees an edit link; customers see no editing controls |
+| `/account` | Signed in | Workers also see a prompt to build their profile, or links to edit and view it |
+
+Workers get a **My Profile** link in the navigation; customers do not. There is no way to browse or search workers yet, so a public profile is reached by its link.
 
 ## Database migrations
 
@@ -327,7 +373,7 @@ cd backend
 python manage.py test
 ```
 
-The suite covers worker profile validation and role rules (`workers/tests/`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
+The suite covers worker profile validation and role rules and the profile API: ownership, customer restrictions, public access, validation and photo upload (`workers/tests/`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
 
 ### Frontend
 
@@ -338,7 +384,7 @@ npm run test:watch  # re-run on change
 npm run lint
 ```
 
-The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is).
+The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests; it follows the real endpoints, including the worker profile ones). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is). `src/workers/Profiles.test.jsx` covers the profile screens: onboarding, validation, create and edit (only changed fields are sent), photo preview, upload and removal, loading and error states, access for customers, and the public profile.
 
 ## License
 

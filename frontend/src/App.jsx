@@ -2,11 +2,14 @@ import { Route, Routes } from 'react-router-dom'
 
 import ProtectedRoute from './auth/ProtectedRoute.jsx'
 import PublicOnlyRoute from './auth/PublicOnlyRoute.jsx'
+import { ROLES } from './auth/roles.js'
 import Layout from './components/Layout.jsx'
 import Account from './pages/Account.jsx'
 import Landing from './pages/Landing.jsx'
 import Login from './pages/Login.jsx'
+import MyProfile from './pages/MyProfile.jsx'
 import NotFound from './pages/NotFound.jsx'
+import PublicProfile from './pages/PublicProfile.jsx'
 import Register from './pages/Register.jsx'
 
 export default function App() {
@@ -20,9 +23,17 @@ export default function App() {
           <Route path="register" element={<Register />} />
         </Route>
 
-        {/* Any signed-in user. Role-specific areas will use <ProtectedRoute roles={[...]} />. */}
+        {/* Public: anyone can read a worker's profile. */}
+        <Route path="workers/:id" element={<PublicProfile />} />
+
+        {/* Any signed-in user. */}
         <Route element={<ProtectedRoute />}>
           <Route path="account" element={<Account />} />
+        </Route>
+
+        {/* Workers only (the backend enforces this too). */}
+        <Route element={<ProtectedRoute roles={[ROLES.WORKER]} />}>
+          <Route path="profile" element={<MyProfile />} />
         </Route>
 
         <Route path="*" element={<NotFound />} />

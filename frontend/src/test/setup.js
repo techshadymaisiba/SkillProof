@@ -10,6 +10,8 @@ beforeEach(() => {
   sessionStorage.clear()
   window.scrollTo = () => {}
   Element.prototype.scrollIntoView = () => {}
+  URL.createObjectURL = () => 'blob:preview'
+  URL.revokeObjectURL = () => {}
 })
 
 afterEach(() => {

@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 // In development, requests to /api are forwarded to the Django server, so the
 // frontend needs no CORS setup. /admin and /static are forwarded too so the
-// Django Admin link in the navigation works on the same origin.
+// Django Admin link works, and /media so uploaded profile photos load on the same origin.
 const DJANGO = 'http://127.0.0.1:8000'
 
 export default defineConfig({
@@ -14,6 +14,7 @@ export default defineConfig({
       '/api': DJANGO,
       '/admin': DJANGO,
       '/static': DJANGO,
+      '/media': DJANGO,
     },
   },
   test: {

@@ -154,7 +154,16 @@ class WorkerProfileSerializerTests(TestCase):
         for forbidden in ("password", "user", "username"):
             self.assertNotIn(forbidden, data)
 
-    def test_contact_fields_now_belong_to_account_only(self):
-        data = WorkerProfileSerializer(make_profile()).data
-        for moved in ("phone_number", "location", "profile_photo"):
-            self.assertNotIn(moved, data)
+    def test_contact_fields_come_from_the_account_not_the_profile(self):
+        user = make_user(location="Eldoret")
+        user.account.phone_number = "+254712345678"
+        user.account.save()
+        profile = make_profile(user=user)
+
+        data = WorkerProfileSerializer(profile).data
+
+        self.assertEqual(data["location"], "Eldoret")
+        self.assertEqual(data["phone_number"], "+254712345678")
+        # They are still stored once, on the Account.
+        profile_columns = {f.name for f in WorkerProfile._meta.get_fields()}
+        self.assertFalse({"location", "phone_number", "profile_photo"} & profile_columns)

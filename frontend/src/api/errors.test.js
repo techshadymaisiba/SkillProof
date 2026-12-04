@@ -39,6 +39,16 @@ describe('parseApiError', () => {
     expect(result.message).not.toMatch(/traceback/i)
   })
 
+  it('explains an ended session on a 401 that has no custom text', () => {
+    expect(parseApiError(failure(401, { detail: 'Authentication credentials were not provided.' })).message).toMatch(
+      /session has ended/i,
+    )
+  })
+
+  it('explains an oversized upload', () => {
+    expect(parseApiError(failure(413, '')).message).toMatch(/too large/i)
+  })
+
   it('handles a network failure', () => {
     expect(parseApiError({ message: 'Network Error' }).message).toMatch(/can't reach/i)
   })

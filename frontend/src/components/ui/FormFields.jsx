@@ -74,3 +74,38 @@ export function PasswordField({ id, label, error, hint, className = '', ...input
     </div>
   )
 }
+
+/** Multi-line text with an optional live character count. */
+export function TextAreaField({ id, label, error, hint, count, limit, className = '', ...inputProps }) {
+  const counterId = `${id}-count`
+  const ids = [hint && `${id}-hint`, count !== undefined && counterId, error && `${id}-error`].filter(Boolean)
+  return (
+    <div className={`mb-3 ${className}`}>
+      <label htmlFor={id} className="form-label">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        className={`form-control${error ? ' is-invalid' : ''}`}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={ids.length ? ids.join(' ') : undefined}
+        {...inputProps}
+      />
+      {hint && (
+        <div id={`${id}-hint`} className="form-text">
+          {hint}
+        </div>
+      )}
+      {count !== undefined && (
+        <div id={counterId} className={`form-text text-end${count > limit ? ' sp-over-limit' : ''}`}>
+          {count} / {limit}
+        </div>
+      )}
+      {error && (
+        <div id={`${id}-error`} className="sp-field-error">
+          <i className="bi bi-exclamation-circle" aria-hidden="true"></i> {error}
+        </div>
+      )}
+    </div>
+  )
+}

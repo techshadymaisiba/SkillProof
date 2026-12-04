@@ -16,7 +16,11 @@ export function createFakeBackend() {
     validRefresh: new Map(),
     counter: 0,
     forcedFailures: new Map(), // url -> 'network' | 429
+    delays: new Map(), // url -> milliseconds
+    saves: 0,
   }
+  const profiles = new Map() // username -> profile
+  let profileCounter = 0
 
   const publicUser = (u) => ({
     id: u.id,
@@ -60,12 +64,143 @@ export function createFakeBackend() {
     return user && user.status === 'active' ? user : null
   }
 
+
+  const AVAILABILITY_LABELS = { available: 'Available', busy: 'Busy', unavailable: 'Unavailable' }
+  const stamp = () => new Date(Date.UTC(2026, 11, 1, 10, 0, ++state.saves)).toISOString()
+
+  const publicProfile = (p) => ({
+    id: p.id,
+    professional_name: p.professional_name,
+    headline: p.headline,
+    bio: p.bio,
+    years_of_experience: p.years_of_experience,
+    availability_status: p.availability_status,
+    availability_label: AVAILABILITY_LABELS[p.availability_status],
+    location: p.location,
+    profile_photo: p.profile_photo,
+  })
+  const privateProfile = (p) => ({
+    ...publicProfile(p),
+    phone_number: p.phone_number,
+    created_at: p.created_at,
+    updated_at: p.updated_at,
+  })
+
+  // Same rules and messages as the Django serializer (backend/workers/serializers.py).
+  function profileErrors(body, { partial }) {
+    const errors = {}
+    if ('professional_name' in body || !partial) {
+      const name = (body.professional_name ?? '').trim()
+      if (!name) errors.professional_name = [body.professional_name === undefined ? 'This field is required.' : 'This field may not be blank.']
+      else if (name.length > 100) errors.professional_name = ['Ensure this field has no more than 100 characters.']
+    }
+    if ('years_of_experience' in body) {
+      const years = Number(body.years_of_experience)
+      if (!Number.isInteger(years)) errors.years_of_experience = ['A valid integer is required.']
+      else if (years < 0) errors.years_of_experience = ['Ensure this value is greater than or equal to 0.']
+      else if (years > 60) errors.years_of_experience = ['Ensure this value is less than or equal to 60.']
+    }
+    if ('availability_status' in body && !AVAILABILITY_LABELS[body.availability_status]) {
+      errors.availability_status = [`"${body.availability_status}" is not a valid choice.`]
+    }
+    if (body.phone_number && !/^\+?\d{7,15}$/.test(body.phone_number.replace(/[\s\-().]/g, ''))) {
+      errors.phone_number = ['Enter a valid phone number, for example +254 712 345 678.']
+    }
+    // Django opens the bytes with Pillow, so a file can be image-typed yet still be rejected.
+    if (
+      typeof File !== 'undefined' &&
+      body.profile_photo instanceof File &&
+      (!body.profile_photo.type.startsWith('image/') || body.profile_photo.name.includes('corrupt'))
+    ) {
+      errors.profile_photo = ['Upload a valid image. The file you uploaded was either not an image or a corrupted image.']
+    }
+    return errors
+  }
+
+  function applyProfile(profile, body) {
+    for (const field of ['professional_name', 'headline', 'bio', 'location', 'phone_number', 'availability_status']) {
+      if (field in body) profile[field] = body[field]
+    }
+    if ('years_of_experience' in body) profile.years_of_experience = Number(body.years_of_experience)
+    if ('profile_photo' in body) {
+      profile.profile_photo =
+        typeof File !== 'undefined' && body.profile_photo instanceof File
+          ? `http://localhost/media/account_photos/${body.profile_photo.name}`
+          : null
+    }
+    profile.updated_at = stamp()
+    return profile
+  }
+
+  function handleWorkers(config, method, target, body, auth) {
+    if (target !== 'me') {
+      // Public, read-only.
+      if (method !== 'GET') return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+      const owner = [...profiles.entries()].find(([, p]) => String(p.id) === target)
+      const account = owner && users.get(owner[0])
+      if (!account || account.status !== 'active') return respond(config, 404, { detail: 'No WorkerProfile matches the given query.' })
+      return respond(config, 200, publicProfile(owner[1]))
+    }
+
+    const user = authedUser(auth)
+    if (!user) return respond(config, 401, { detail: 'Authentication credentials were not provided.' })
+    if (user.role !== 'worker') {
+      return respond(config, 403, { detail: 'Only worker accounts can manage a professional profile.' })
+    }
+    const existing = profiles.get(user.username)
+
+    if (method === 'GET') {
+      return existing
+        ? respond(config, 200, privateProfile(existing))
+        : respond(config, 404, { detail: "You haven't created your professional profile yet." })
+    }
+    if (method === 'POST') {
+      if (existing) return respond(config, 409, { detail: 'You already have a professional profile. Update it instead.' })
+      const errors = profileErrors(body, { partial: false })
+      if (Object.keys(errors).length) return respond(config, 400, errors)
+      const profile = addProfile(user.username, {})
+      applyProfile(profile, body)
+      return respond(config, 201, privateProfile(profile))
+    }
+    if (method === 'PATCH' || method === 'PUT') {
+      if (!existing) return respond(config, 404, { detail: "You haven't created your professional profile yet." })
+      const errors = profileErrors(body, { partial: method === 'PATCH' })
+      if (Object.keys(errors).length) return respond(config, 400, errors)
+      return respond(config, 200, privateProfile(applyProfile(existing, body)))
+    }
+    return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+  }
+
+  function addProfile(username, fields = {}) {
+    profileCounter += 1
+    const profile = {
+      id: profileCounter,
+      professional_name: `${username} Works`,
+      headline: '',
+      bio: '',
+      years_of_experience: 0,
+      availability_status: 'available',
+      location: '',
+      phone_number: '',
+      profile_photo: null,
+      created_at: stamp(),
+      updated_at: stamp(),
+      ...fields,
+    }
+    profiles.set(username, profile)
+    return profile
+  }
+
   async function adapter(config) {
     const method = config.method.toUpperCase()
     const url = config.url
-    const body = config.data ? JSON.parse(config.data) : {}
+    const isForm = typeof FormData !== 'undefined' && config.data instanceof FormData
+    const body = isForm ? Object.fromEntries(config.data.entries()) : config.data ? JSON.parse(config.data) : {}
     const auth = config.headers?.get?.('Authorization') ?? config.headers?.Authorization
     state.calls.push({ method, url, body, auth })
+
+    const wait = state.delays.get(url)
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
 
     const forced = state.forcedFailures.get(url)
     if (forced === 'network') {
@@ -120,6 +255,9 @@ export function createFakeBackend() {
       return respond(config, 200, publicUser(user))
     }
 
+    const workers = url.match(/^\/workers\/(me|\d+)\/$/)
+    if (workers) return handleWorkers(config, method, workers[1], body, auth)
+
     return respond(config, 404, { detail: 'Not found.' })
   }
 
@@ -141,6 +279,10 @@ export function createFakeBackend() {
       users.get(username).status = 'suspended'
     },
     failWith: (url, kind) => state.forcedFailures.set(url, kind),
+    clearFailures: () => state.forcedFailures.clear(),
+    delay: (url, ms) => state.delays.set(url, ms),
+    addProfile,
+    profiles,
     callsTo: (url) => state.calls.filter((c) => c.url === url),
   }
 }

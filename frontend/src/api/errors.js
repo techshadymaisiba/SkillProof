@@ -28,8 +28,14 @@ export function parseApiError(error, { unauthorized, fallback } = {}) {
   if (status >= 500) {
     return { message: 'Something went wrong on our side. Please try again shortly.', fieldErrors: {} }
   }
-  if (status === 401 && unauthorized) {
-    return { message: unauthorized, fieldErrors: {} }
+  if (status === 401) {
+    return {
+      message: unauthorized ?? 'Your session has ended. Please log in again.',
+      fieldErrors: {},
+    }
+  }
+  if (status === 413) {
+    return { message: 'That file is too large to upload. Choose a smaller one.', fieldErrors: {} }
   }
 
   if (data && typeof data === 'object') {
