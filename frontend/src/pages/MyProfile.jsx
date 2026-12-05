@@ -7,6 +7,7 @@ import { useResource } from '../api/useResource.js'
 import { roleLabel } from '../auth/roles.js'
 import { useAuth } from '../auth/useAuth.js'
 import { ErrorAlert, Loading, SuccessNotice } from '../components/ui/Feedback.jsx'
+import SkillsSection from '../skills/SkillsSection.jsx'
 import ProfileForm from '../workers/ProfileForm.jsx'
 
 function AccountPanel() {
@@ -65,6 +66,15 @@ function ProfileEditor({ profile, onSaved }) {
 
           {/* Remount after each save so the form starts from what is now stored. */}
           <ProfileForm key={profile?.updated_at ?? 'new'} profile={profile} onSave={save} />
+
+          {profile ? (
+            <SkillsSection />
+          ) : (
+            <p className="sp-skills-hint">
+              <i className="bi bi-tools" aria-hidden="true"></i> Once your profile is created you can add
+              your skills and specializations here.
+            </p>
+          )}
         </div>
 
         <aside className="col-lg-4">

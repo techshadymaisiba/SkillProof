@@ -1,10 +1,18 @@
 from django.contrib import admin
 
-from .models import WorkerProfile
+from .models import WorkerProfile, WorkerSkill
+
+
+class WorkerSkillInline(admin.TabularInline):
+    model = WorkerSkill
+    extra = 0
+    fields = ("skill", "experience_years", "proficiency_level")
+    autocomplete_fields = ("skill",)
 
 
 @admin.register(WorkerProfile)
 class WorkerProfileAdmin(admin.ModelAdmin):
+    inlines = [WorkerSkillInline]
     list_display = (
         "professional_name",
         "user",
@@ -36,3 +44,17 @@ class WorkerProfileAdmin(admin.ModelAdmin):
     @admin.display(description="Location", ordering="user__account__location")
     def location(self, obj):
         return obj.user.account.location
+
+
+@admin.register(WorkerSkill)
+class WorkerSkillAdmin(admin.ModelAdmin):
+    list_display = ("worker", "skill", "category", "experience_years", "proficiency_level", "created_at")
+    list_filter = ("skill__category", "proficiency_level")
+    search_fields = ("worker__professional_name", "skill__name", "skill__category__name")
+    list_select_related = ("worker", "skill__category")
+    autocomplete_fields = ("worker", "skill")
+    readonly_fields = ("created_at",)
+
+    @admin.display(description="Category", ordering="skill__category__name")
+    def category(self, obj):
+        return obj.skill.category

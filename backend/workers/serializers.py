@@ -13,7 +13,7 @@ Two views of a profile:
     credentials, no email, no username, no phone number and no account status.
 """
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from accounts.validators import (
@@ -22,7 +22,10 @@ from accounts.validators import (
     validate_photo_size,
 )
 
-from .models import WorkerProfile
+from skills.models import Skill, SkillCategory
+from skills.serializers import CategoryBriefSerializer, SkillBriefSerializer
+
+from .models import WorkerProfile, WorkerSkill
 
 
 class WorkerProfileSerializer(serializers.ModelSerializer):
@@ -111,12 +114,45 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
             account.profile_photo.storage.delete(previous_name)
 
 
+def group_skills_by_category(worker_skills):
+    """
+    [{category: {...}, skills: [{...}]}], ordered by category then skill name.
+    Only categories the worker actually has skills in appear.
+    """
+    groups = {}
+    ordered = sorted(
+        worker_skills,
+        key=lambda ws: (ws.skill.category.name.lower(), ws.skill.name.lower()),
+    )
+    for ws in ordered:
+        category = ws.skill.category
+        group = groups.setdefault(
+            category.id,
+            {"category": {"id": category.id, "name": category.name, "slug": category.slug}, "skills": []},
+        )
+        group["skills"].append(
+            {
+                "id": ws.skill.id,
+                "name": ws.skill.name,
+                "experience_years": ws.experience_years,
+                "proficiency_level": ws.proficiency_level,
+                "proficiency_label": ws.get_proficiency_level_display(),
+            }
+        )
+    return list(groups.values())
+
+
 class PublicWorkerProfileSerializer(serializers.ModelSerializer):
     availability_label = serializers.CharField(
         source="get_availability_status_display", read_only=True
     )
     location = serializers.CharField(source="user.account.location", read_only=True)
     profile_photo = serializers.ImageField(source="user.account.profile_photo", read_only=True)
+    skills = serializers.SerializerMethodField()
+
+    def get_skills(self, profile):
+        # worker_skills is prefetched by the view, so this adds no queries per profile.
+        return group_skills_by_category(profile.worker_skills.all())
 
     class Meta:
         model = WorkerProfile
@@ -130,5 +166,74 @@ class PublicWorkerProfileSerializer(serializers.ModelSerializer):
             "availability_label",
             "location",
             "profile_photo",
+            "skills",
         ]
         read_only_fields = fields
+
+
+class WorkerSkillSerializer(serializers.ModelSerializer):
+    """A worker's skill as shown back to them (and used for the public list)."""
+
+    skill = SkillBriefSerializer(read_only=True)
+    category = CategoryBriefSerializer(source="skill.category", read_only=True)
+    proficiency_label = serializers.CharField(source="get_proficiency_level_display", read_only=True)
+
+    class Meta:
+        model = WorkerSkill
+        fields = [
+            "id",
+            "skill",
+            "category",
+            "experience_years",
+            "proficiency_level",
+            "proficiency_label",
+            "created_at",
+        ]
+        read_only_fields = fields
+
+
+class WorkerSkillCreateSerializer(serializers.ModelSerializer):
+    """
+    Add a skill to the signed-in worker's profile. The worker comes from the view
+    (context["worker"]), never from the request body.
+
+    `category` is optional. When given it must be the skill's own category, which
+    stops a skill being filed under the wrong one.
+    """
+
+    skill = serializers.PrimaryKeyRelatedField(queryset=Skill.objects.select_related("category"))
+    category = serializers.PrimaryKeyRelatedField(
+        queryset=SkillCategory.objects.all(), write_only=True, required=False
+    )
+
+    class Meta:
+        model = WorkerSkill
+        fields = ["skill", "category", "experience_years", "proficiency_level"]
+
+    duplicate_message = "You have already added this skill."
+
+    def validate(self, attrs):
+        skill = attrs["skill"]
+        category = attrs.pop("category", None)
+        if category is not None and skill.category_id != category.pk:
+            raise serializers.ValidationError(
+                {"skill": [f"“{skill.name}” does not belong to the “{category.name}” category."]}
+            )
+        if WorkerSkill.objects.filter(worker=self.context["worker"], skill=skill).exists():
+            raise serializers.ValidationError({"skill": [self.duplicate_message]})
+        return attrs
+
+    def create(self, validated_data):
+        try:
+            with transaction.atomic():
+                return WorkerSkill.objects.create(worker=self.context["worker"], **validated_data)
+        except IntegrityError:  # two requests racing past the check above
+            raise serializers.ValidationError({"skill": [self.duplicate_message]})
+
+
+class WorkerSkillUpdateSerializer(serializers.ModelSerializer):
+    """Change the optional details of a skill. Which skill it is cannot be changed."""
+
+    class Meta:
+        model = WorkerSkill
+        fields = ["experience_years", "proficiency_level"]

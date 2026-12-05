@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     # Local
     "core",
     "accounts",
+    "skills",
     "workers",
 ]
 

@@ -463,7 +463,7 @@ class PublicProfileTests(ProfileApiTestCase):
         response = self.client.get(self.public_url(self.profile))
         allowed = {
             "id", "professional_name", "headline", "bio", "years_of_experience",
-            "availability_status", "availability_label", "location", "profile_photo",
+            "availability_status", "availability_label", "location", "profile_photo", "skills",
         }
         self.assertEqual(set(response.data), allowed)
         body = response.content.decode()

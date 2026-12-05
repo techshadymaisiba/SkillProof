@@ -68,7 +68,7 @@ export function createFakeBackend() {
   const AVAILABILITY_LABELS = { available: 'Available', busy: 'Busy', unavailable: 'Unavailable' }
   const stamp = () => new Date(Date.UTC(2026, 11, 1, 10, 0, ++state.saves)).toISOString()
 
-  const publicProfile = (p) => ({
+  const baseProfile = (p) => ({
     id: p.id,
     professional_name: p.professional_name,
     headline: p.headline,
@@ -79,8 +79,9 @@ export function createFakeBackend() {
     location: p.location,
     profile_photo: p.profile_photo,
   })
+  const publicProfile = (p) => ({ ...baseProfile(p), skills: groupSkills(p.owner) })
   const privateProfile = (p) => ({
-    ...publicProfile(p),
+    ...baseProfile(p),
     phone_number: p.phone_number,
     created_at: p.created_at,
     updated_at: p.updated_at,
@@ -132,6 +133,141 @@ export function createFakeBackend() {
     return profile
   }
 
+
+  // ---- skills catalogue and a worker's own skills (same shapes as backend/skills and workers) ----
+  const CATEGORIES = [
+    { id: 1, name: 'Electrical Services', slug: 'electrical-services', description: 'Electrical work.' },
+    { id: 2, name: 'Plumbing', slug: 'plumbing', description: 'Water and drainage.' },
+    { id: 3, name: 'Appliance Repair', slug: 'appliance-repair', description: 'Household appliances.' },
+  ]
+  const SKILLS = [
+    { id: 1, categoryId: 1, name: 'Electrical installation' },
+    { id: 2, categoryId: 1, name: 'Wiring and rewiring' },
+    { id: 3, categoryId: 1, name: 'Fault diagnosis' },
+    { id: 4, categoryId: 2, name: 'Pipe installation' },
+    { id: 5, categoryId: 2, name: 'Leak detection and repair' },
+    { id: 6, categoryId: 3, name: 'Washing machine repair' },
+    { id: 7, categoryId: 3, name: 'Refrigerator repair' },
+  ]
+  const LEVELS = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert' }
+  const workerSkills = new Map() // username -> [{ id, skillId, experience_years, proficiency_level }]
+  let workerSkillCounter = 0
+  const brief = (c) => ({ id: c.id, name: c.name, slug: c.slug })
+
+  const skillView = (row) => {
+    const skill = SKILLS.find((x) => x.id === row.skillId)
+    const category = CATEGORIES.find((c) => c.id === skill.categoryId)
+    return {
+      id: row.id,
+      skill: { id: skill.id, name: skill.name, slug: skill.name.toLowerCase().replace(/\s+/g, '-') },
+      category: brief(category),
+      experience_years: row.experience_years,
+      proficiency_level: row.proficiency_level,
+      proficiency_label: LEVELS[row.proficiency_level] ?? '',
+      created_at: '2026-12-01T10:00:00Z',
+    }
+  }
+  const sortedViews = (username) =>
+    (workerSkills.get(username) ?? [])
+      .map(skillView)
+      .sort((a, b) => a.category.name.localeCompare(b.category.name) || a.skill.name.localeCompare(b.skill.name))
+
+  function groupSkills(username) {
+    const groups = []
+    for (const v of sortedViews(username)) {
+      let group = groups.find((g) => g.category.id === v.category.id)
+      if (!group) groups.push((group = { category: v.category, skills: [] }))
+      group.skills.push({
+        id: v.skill.id,
+        name: v.skill.name,
+        experience_years: v.experience_years,
+        proficiency_level: v.proficiency_level,
+        proficiency_label: v.proficiency_label,
+      })
+    }
+    return groups
+  }
+
+  function addWorkerSkill(username, skillName, fields = {}) {
+    const skill = SKILLS.find((x) => x.name === skillName)
+    workerSkillCounter += 1
+    const row = { id: workerSkillCounter, skillId: skill.id, experience_years: null, proficiency_level: '', ...fields }
+    workerSkills.set(username, [...(workerSkills.get(username) ?? []), row])
+    return row
+  }
+
+  function skillErrors(body) {
+    const errors = {}
+    if ('experience_years' in body && body.experience_years !== null) {
+      const years = Number(body.experience_years)
+      if (!Number.isInteger(years)) errors.experience_years = ['A valid integer is required.']
+      else if (years < 0) errors.experience_years = ['Ensure this value is greater than or equal to 0.']
+      else if (years > 60) errors.experience_years = ['Ensure this value is less than or equal to 60.']
+    }
+    if (body.proficiency_level && !LEVELS[body.proficiency_level]) {
+      errors.proficiency_level = [`"${body.proficiency_level}" is not a valid choice.`]
+    }
+    return errors
+  }
+
+  function handleSkills(config, method, url, body, auth) {
+    if (url === '/skills/categories/') return respond(config, 200, CATEGORIES)
+    if (url === '/skills/') {
+      const wanted = config.params?.category
+      const rows = SKILLS.filter((x) => wanted === undefined || String(x.categoryId) === String(wanted))
+      return respond(
+        config,
+        200,
+        rows.map((x) => ({ id: x.id, name: x.name, slug: x.name.toLowerCase().replace(/\s+/g, '-'), description: '', category: brief(CATEGORIES.find((c) => c.id === x.categoryId)) })),
+      )
+    }
+
+    // /workers/me/skills/ and /workers/me/skills/<id>/
+    const user = authedUser(auth)
+    if (!user) return respond(config, 401, { detail: 'Authentication credentials were not provided.' })
+    if (user.role !== 'worker') return respond(config, 403, { detail: 'Only worker accounts can manage a professional profile.' })
+    const detail = url.match(/^\/workers\/me\/skills\/(\d+)\/$/)
+
+    if (!detail) {
+      if (method === 'GET') return respond(config, 200, sortedViews(user.username))
+      if (method === 'POST') {
+        if (!profiles.get(user.username)) return respond(config, 404, { detail: 'Create your professional profile before adding skills.' })
+        const errors = skillErrors(body)
+        const skill = SKILLS.find((x) => x.id === Number(body.skill))
+        if (body.skill === undefined) errors.skill = ['This field is required.']
+        else if (!skill) errors.skill = [`Invalid pk "${body.skill}" - object does not exist.`]
+        else if (body.category !== undefined && skill.categoryId !== Number(body.category)) {
+          errors.skill = [`“${skill.name}” does not belong to the “${CATEGORIES.find((c) => c.id === Number(body.category)).name}” category.`]
+        } else if ((workerSkills.get(user.username) ?? []).some((r) => r.skillId === skill.id)) {
+          errors.skill = ['You have already added this skill.']
+        }
+        if (Object.keys(errors).length) return respond(config, 400, errors)
+        const row = addWorkerSkill(user.username, skill.name, {
+          experience_years: body.experience_years ?? null,
+          proficiency_level: body.proficiency_level ?? '',
+        })
+        return respond(config, 201, skillView(row))
+      }
+      return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+    }
+
+    const row = (workerSkills.get(user.username) ?? []).find((r) => r.id === Number(detail[1]))
+    if (!row) return respond(config, 404, { detail: 'No WorkerSkill matches the given query.' })
+    if (method === 'GET') return respond(config, 200, skillView(row))
+    if (method === 'PATCH') {
+      const errors = skillErrors(body)
+      if (Object.keys(errors).length) return respond(config, 400, errors)
+      if ('experience_years' in body) row.experience_years = body.experience_years
+      if ('proficiency_level' in body) row.proficiency_level = body.proficiency_level
+      return respond(config, 200, skillView(row))
+    }
+    if (method === 'DELETE') {
+      workerSkills.set(user.username, workerSkills.get(user.username).filter((r) => r !== row))
+      return respond(config, 204, undefined)
+    }
+    return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+  }
+
   function handleWorkers(config, method, target, body, auth) {
     if (target !== 'me') {
       // Public, read-only.
@@ -175,6 +311,7 @@ export function createFakeBackend() {
     profileCounter += 1
     const profile = {
       id: profileCounter,
+      owner: username,
       professional_name: `${username} Works`,
       headline: '',
       bio: '',
@@ -255,6 +392,10 @@ export function createFakeBackend() {
       return respond(config, 200, publicUser(user))
     }
 
+    if (url === '/skills/categories/' || url === '/skills/' || url.startsWith('/workers/me/skills/')) {
+      return handleSkills(config, method, url, body, auth)
+    }
+
     const workers = url.match(/^\/workers\/(me|\d+)\/$/)
     if (workers) return handleWorkers(config, method, workers[1], body, auth)
 
@@ -283,6 +424,8 @@ export function createFakeBackend() {
     delay: (url, ms) => state.delays.set(url, ms),
     addProfile,
     profiles,
+    addWorkerSkill,
+    workerSkills,
     callsTo: (url) => state.calls.filter((c) => c.url === url),
   }
 }

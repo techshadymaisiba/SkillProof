@@ -2,7 +2,7 @@
 
 > Proof of skill beyond the certificate.
 
-**Status: early development.** Sign-up and login exist, and workers can build a professional profile that customers can view. There are no dashboards, job records, reviews or search yet.
+**Status: early development.** Sign-up and login exist, and workers can build a professional profile, with the skills they offer, that customers can view. There are no dashboards, job records, reviews or search yet.
 
 ## What is SkillProof?
 
@@ -47,7 +47,8 @@ skillproof/
 │   │   ├── validators.py    Phone and photo validation
 │   │   ├── admin.py
 │   │   └── tests/
-│   ├── workers/             Worker profiles
+│   ├── skills/              The catalogue of skill categories and skills (public, read-only API)
+│   ├── workers/             Worker profiles and the skills each worker offers
 │   │   ├── models.py        WorkerProfile
 │   │   ├── views.py, urls.py, serializers.py   Profile API
 │   │   ├── admin.py, validators.py
@@ -64,6 +65,7 @@ skillproof/
 │       │                    notices, empty state, form fields)
 │       ├── pages/           Landing, Register, Login, Account, MyProfile, PublicProfile, NotFound
 │       ├── workers/         ProfileForm, Avatar, AvailabilityBadge, profile form logic
+│       ├── skills/          SkillsSection (worker editor), SkillsList (public view)
 │       ├── test/            Test setup and an in-memory fake of the API (tests only)
 │       └── index.css        Design tokens and Bootstrap overrides
 ├── .gitignore
@@ -284,7 +286,7 @@ Enforced by Django, not by the React app:
 - `/<id>/` has no write methods, so any attempt to change a profile through it returns `405`, whoever asks.
 - Sending `role`, `account_status`, `username`, `email` or `password` to the profile endpoint has no effect.
 - Profiles of suspended or deactivated accounts are not public (`404`).
-- The public response contains only the profile id, name, headline, bio, years of experience, availability, location and photo. It never includes the phone number, email, username or account status.
+- The public response contains only the profile id, name, headline, bio, years of experience, availability, location, photo and skills. It never includes the phone number, email, username or account status.
 
 ### Validation
 
@@ -299,10 +301,51 @@ Uploaded as `multipart/form-data` to the same endpoint. JPG, PNG or WebP up to 2
 | Route | Who | What |
 | ----- | --- | ---- |
 | `/profile` | Workers only | "Build your professional profile" for a new worker, otherwise the edit form. Account details are shown separately; the form never touches login details |
-| `/workers/:id` | Anyone | The public profile. A worker viewing their own sees an edit link; customers see no editing controls |
+| `/workers/:id` | Anyone | The public profile, including skills. A worker viewing their own sees an edit link; customers see no editing controls |
 | `/account` | Signed in | Workers also see a prompt to build their profile, or links to edit and view it |
 
 Workers get a **My Profile** link in the navigation; customers do not. There is no way to browse or search workers yet, so a public profile is reached by its link.
+
+## Skills and specializations
+
+Workers say which services they offer by choosing from a shared catalogue.
+
+| Model | App | Purpose |
+| ----- | --- | ------- |
+| `SkillCategory` | `skills` | A trade or field, e.g. Plumbing (name, slug, description) |
+| `Skill` | `skills` | A service within one category, e.g. Leak detection and repair |
+| `WorkerSkill` | `workers` | Links a worker to a skill, with an optional experience in years and an optional proficiency level. A worker can have a skill only once |
+
+`WorkerProfile.skills` is a many-to-many relation through `WorkerSkill`. Proficiency is one of Beginner, Intermediate, Advanced or Expert. It, and the years, are the worker's own description and are shown as such; nothing is verified.
+
+`python manage.py migrate` also loads a starting catalogue of ten categories (Electrical Services, Plumbing, Automotive Repair, Carpentry, Tailoring, Electronics Repair, Welding, Painting, Masonry, Appliance Repair) with a handful of skills each. Administrators change it in Django Admin afterwards; the migration only runs once.
+
+**Deleting catalogue entries.** A skill that any worker has chosen cannot be deleted, and neither can a category that still has skills. Django Admin says so instead of removing anyone's selections. A worker deleting their own profile removes their own skill selections only.
+
+### Endpoints
+
+| Method and URL | Who | Behaviour |
+| -------------- | --- | --------- |
+| `GET /api/skills/categories/` | Anyone | All categories |
+| `GET /api/skills/` | Anyone | All skills, each with its category |
+| `GET /api/skills/?category=<id>` | Anyone | One category's skills (a category slug also works) |
+| `GET /api/workers/me/skills/` | Worker | The worker's own skills |
+| `POST /api/workers/me/skills/` | Worker | Add one: `{ skill, category?, experience_years?, proficiency_level? }` |
+| `PATCH /api/workers/me/skills/<id>/` | Worker | Change experience or proficiency |
+| `DELETE /api/workers/me/skills/<id>/` | Worker | Remove it from the profile |
+
+The public profile (`GET /api/workers/<id>/`) lists the worker's skills grouped by category, so categories with none never appear.
+
+### Permissions and validation
+
+- The catalogue is read-only through the API; only administrators change it, in Django Admin.
+- The worker endpoints act on the signed-in worker's own skills. Another worker's skill id returns 404 exactly as if it did not exist. Customers and administrators get 403, signed-out visitors 401.
+- Adding a skill checks that it exists, that it is not already on the profile, and, when a category is sent, that the skill really belongs to it. Experience is 0 to 60 and proficiency must be one of the four levels. The skill itself cannot be swapped by an update; remove it and add another.
+- A worker must create their profile before adding skills.
+
+### In the app
+
+Workers see **Skills & Specializations** under their profile form at `/profile` once the profile exists. They pick a category, pick a skill, optionally add years and a level, and add it; they can add as many as they like, edit them, and remove them after a confirmation. Skills save as they are added, so the profile form does not need saving again. Customers and visitors see the same skills on the public profile, read-only.
 
 ## Database migrations
 
@@ -328,7 +371,9 @@ Sign in at <http://127.0.0.1:8000/admin/>.
 
 - **Users** lists username, email, role, status, staff flag and date joined, and can be searched by username, name, email, phone and location and filtered by role, status and staff flags. A user's page shows the Account (role, status, phone, location, photo) inline once the user exists.
 - **Accounts** gives the same information as a list focused on the account. Accounts cannot be added by hand because they are created with their user.
-- **Worker profiles** lists name, user, location, experience, availability and creation date, with search and filters. The user must have the Worker role.
+- **Worker profiles** lists name, user, location, experience, availability and creation date, with search and filters. The user must have the Worker role. A profile's skills are edited on the same page.
+- **Skill categories** and **Skills** manage the catalogue: search, filter skills by category, and add skills to a category on its own page.
+- **Worker skills** lists which worker has which skill, with search and filters by category and proficiency.
 
 To suspend someone, open their user (or account) and set the status to Suspended.
 
@@ -373,7 +418,7 @@ cd backend
 python manage.py test
 ```
 
-The suite covers worker profile validation and role rules and the profile API: ownership, customer restrictions, public access, validation and photo upload (`workers/tests/`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
+The suite covers worker profile validation and role rules the profile API: ownership, customer restrictions, public access, validation and photo upload (`workers/tests/`), the skills catalogue (`skills/tests/`), the worker skills API (`workers/tests/test_skills_api.py`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
 
 ### Frontend
 
@@ -384,7 +429,7 @@ npm run test:watch  # re-run on change
 npm run lint
 ```
 
-The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests; it follows the real endpoints, including the worker profile ones). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is). `src/workers/Profiles.test.jsx` covers the profile screens: onboarding, validation, create and edit (only changed fields are sent), photo preview, upload and removal, loading and error states, access for customers, and the public profile.
+The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests; it follows the real endpoints, including the worker profile ones). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is). `src/skills/Skills.test.jsx` covers the skills editor (browsing, adding, editing, removing, duplicates, validation, loading and errors) and the public skills list. `src/workers/Profiles.test.jsx` covers the profile screens: onboarding, validation, create and edit (only changed fields are sent), photo preview, upload and removal, loading and error states, access for customers, and the public profile.
 
 ## License
 

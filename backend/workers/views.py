@@ -7,8 +7,14 @@ from rest_framework.views import APIView
 from accounts.choices import AccountStatus, Role
 from accounts.permissions import IsActiveAccount, IsWorker
 
-from .models import WorkerProfile
-from .serializers import PublicWorkerProfileSerializer, WorkerProfileSerializer
+from .models import WorkerProfile, WorkerSkill
+from .serializers import (
+    PublicWorkerProfileSerializer,
+    WorkerProfileSerializer,
+    WorkerSkillCreateSerializer,
+    WorkerSkillSerializer,
+    WorkerSkillUpdateSerializer,
+)
 
 
 class ProfileAlreadyExists(APIException):
@@ -83,7 +89,64 @@ class PublicWorkerProfileView(generics.RetrieveAPIView):
     serializer_class = PublicWorkerProfileSerializer
     authentication_classes = []  # public: a stale token must not break the page
     permission_classes = [AllowAny]
-    queryset = WorkerProfile.objects.select_related("user__account").filter(
-        user__account__role=Role.WORKER,
-        user__account__account_status=AccountStatus.ACTIVE,
+    queryset = (
+        WorkerProfile.objects.select_related("user__account")
+        .prefetch_related("worker_skills__skill__category")
+        .filter(
+            user__account__role=Role.WORKER,
+            user__account__account_status=AccountStatus.ACTIVE,
+        )
     )
+
+
+class MyWorkerSkillMixin:
+    """Skills of the signed-in worker only. Other workers' rows are simply not in the queryset."""
+
+    permission_classes = [IsAuthenticated, IsActiveAccount, IsWorker]
+    pagination_class = None
+
+    def own_skills(self):
+        return WorkerSkill.objects.filter(worker__user=self.request.user).select_related(
+            "skill__category"
+        )
+
+    def get_queryset(self):
+        return self.own_skills()
+
+
+class MyWorkerSkillListCreateView(MyWorkerSkillMixin, generics.ListCreateAPIView):
+    """
+    GET   the worker's skills (an empty list if they have no profile yet)
+    POST  add a skill: { skill, category?, experience_years?, proficiency_level? }
+    """
+
+    serializer_class = WorkerSkillSerializer
+
+    def create(self, request, *args, **kwargs):
+        profile = WorkerProfile.objects.filter(user=request.user).first()
+        if profile is None:
+            raise NotFound("Create your professional profile before adding skills.")
+        serializer = WorkerSkillCreateSerializer(
+            data=request.data, context={"worker": profile, "request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        created = serializer.save()
+        created = self.own_skills().get(pk=created.pk)
+        return Response(WorkerSkillSerializer(created).data, status=status.HTTP_201_CREATED)
+
+
+class MyWorkerSkillDetailView(MyWorkerSkillMixin, generics.RetrieveUpdateDestroyAPIView):
+    """
+    GET / PATCH / DELETE one of the worker's own skills. Another worker's skill id
+    gives 404, exactly as if it did not exist.
+    """
+
+    serializer_class = WorkerSkillSerializer
+    http_method_names = ["get", "patch", "delete", "head", "options"]
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = WorkerSkillUpdateSerializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(WorkerSkillSerializer(instance).data)

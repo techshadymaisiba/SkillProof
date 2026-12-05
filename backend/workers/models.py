@@ -52,6 +52,14 @@ class WorkerProfile(models.Model):
         choices=AvailabilityStatus.choices,
         default=AvailabilityStatus.AVAILABLE,
     )
+    # The services this worker offers, through WorkerSkill (which holds their own
+    # experience and proficiency for each one).
+    skills = models.ManyToManyField(
+        "skills.Skill",
+        through="WorkerSkill",
+        related_name="workers",
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -72,3 +80,53 @@ class WorkerProfile(models.Model):
                 raise ValidationError(
                     {"user": "Only users with the Worker role can have a worker profile."}
                 )
+
+
+class WorkerSkill(models.Model):
+    """
+    A skill a worker says they offer, with their own optional description of it.
+
+    Experience and proficiency are self-reported. Nothing here is verified.
+    """
+
+    class Proficiency(models.TextChoices):
+        BEGINNER = "beginner", "Beginner"
+        INTERMEDIATE = "intermediate", "Intermediate"
+        ADVANCED = "advanced", "Advanced"
+        EXPERT = "expert", "Expert"
+
+    # CASCADE: deleting a worker's profile removes their skill selections with it.
+    worker = models.ForeignKey(
+        WorkerProfile,
+        on_delete=models.CASCADE,
+        related_name="worker_skills",
+    )
+    # PROTECT: a catalogue skill that workers use cannot be deleted, so no worker
+    # is ever left with a broken or silently vanished selection.
+    skill = models.ForeignKey(
+        "skills.Skill",
+        on_delete=models.PROTECT,
+        related_name="worker_skills",
+    )
+    experience_years = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(60)],
+        help_text="Optional. Years the worker has practised this skill.",
+    )
+    proficiency_level = models.CharField(
+        max_length=20,
+        choices=Proficiency.choices,
+        blank=True,
+        help_text="Optional. The worker's own assessment, not independently verified.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["skill__category__name", "skill__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["worker", "skill"], name="unique_worker_skill"),
+        ]
+
+    def __str__(self):
+        return f"{self.worker.professional_name}: {self.skill.name}"
