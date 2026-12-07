@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "accounts",
     "skills",
     "workers",
+    "portfolio",
 ]
 
 MIDDLEWARE = [
@@ -165,3 +166,9 @@ STATIC_URL = "static/"
 
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Portfolio photographs can belong to private projects, so they are NOT kept under
+# MEDIA_ROOT (which is served to everyone at /media/). They live here instead, with no
+# URL pointing at the folder, and are delivered only through an access-checked view.
+# Never serve this directory from a web server.
+PRIVATE_MEDIA_ROOT = BASE_DIR / "private_media"

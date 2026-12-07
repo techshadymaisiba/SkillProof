@@ -268,6 +268,173 @@ export function createFakeBackend() {
     return respond(config, 405, { detail: `Method "${method}" not allowed.` })
   }
 
+  // ---- portfolio (same shapes and rules as backend/portfolio) ----
+  const projects = [] // { id, owner, ...fields, skillIds, images: [{ id, caption, display_order }] }
+  let projectCounter = 0
+  let imageCounter = 0
+  const imageUrl = (id) => `http://localhost/api/portfolio/images/${id}/`
+  const summary = (text) => (text.length > 200 ? `${text.slice(0, 199)}…` : text)
+  const projectSkills = (p) => p.skillIds.map((id) => SKILLS.find((x) => x.id === id)).map((x) => ({
+    id: x.id, name: x.name, category: brief(CATEGORIES.find((c) => c.id === x.categoryId)),
+  }))
+  const ownerCard = (p) => ({
+    id: p.id, title: p.title, summary: summary(p.description), completion_date: p.completion_date,
+    location: p.location, visibility: p.visibility, visibility_label: p.visibility === 'public' ? 'Public' : 'Private',
+    cover_image: p.images[0] ? imageUrl(p.images[0].id) : null, image_count: p.images.length,
+    skills: projectSkills(p), updated_at: '2026-12-01T10:00:00Z',
+  })
+  const ownerFull = (p) => ({
+    ...ownerCard(p), description: p.description, problem_statement: p.problem_statement,
+    solution_description: p.solution_description, created_at: '2026-12-01T10:00:00Z',
+    images: p.images.map((i) => ({ id: i.id, url: imageUrl(i.id), caption: i.caption, display_order: i.display_order, uploaded_at: '2026-12-01T10:00:00Z' })),
+  })
+  const publicCard = (p) => {
+    const c = ownerCard(p)
+    return { id: c.id, title: c.title, summary: c.summary, completion_date: c.completion_date, location: c.location, cover_image: c.cover_image, skills: c.skills }
+  }
+  const publicFull = (p) => ({
+    id: p.id, title: p.title, description: p.description, problem_statement: p.problem_statement,
+    solution_description: p.solution_description, completion_date: p.completion_date, location: p.location,
+    skills: projectSkills(p), images: p.images.map((i) => ({ id: i.id, url: imageUrl(i.id), caption: i.caption })),
+    worker: { id: profiles.get(p.owner).id, professional_name: profiles.get(p.owner).professional_name },
+  })
+  const isPublic = (p) => p.visibility === 'public' && users.get(p.owner)?.status === 'active'
+
+  function projectErrors(body, { partial, worker }) {
+    const errors = {}
+    const text = [['title', 120], ['description', 2000], ['problem_statement', 1500], ['solution_description', 1500]]
+    for (const [field, max] of text) {
+      if (field in body || !partial) {
+        const value = (body[field] ?? '').trim()
+        if (!value) errors[field] = [body[field] === undefined ? 'This field is required.' : 'This field may not be blank.']
+        else if (value.length > max) errors[field] = [`Ensure this field has no more than ${max} characters.`]
+      }
+    }
+    if ('completion_date' in body || !partial) {
+      if (!body.completion_date) errors.completion_date = ['This field is required.']
+      else if (body.completion_date > new Date().toISOString().slice(0, 10)) errors.completion_date = ['The completion date cannot be in the future.']
+    }
+    if (body.visibility && !['public', 'private'].includes(body.visibility)) errors.visibility = [`"${body.visibility}" is not a valid choice.`]
+    if (body.skill_ids) {
+      const mine = (workerSkills.get(worker) ?? []).map((r) => r.skillId)
+      if (body.skill_ids.some((id) => !mine.includes(id))) errors.skill_ids = ['You can only link skills that are on your profile.']
+    }
+    return errors
+  }
+
+  function handlePortfolio(config, method, path, body, auth) {
+    const imageFile = path.match(/^\/portfolio\/images\/(\d+)\/$/)
+    if (imageFile) {
+      const id = Number(imageFile[1])
+      const owner = projects.find((p) => p.images.some((i) => i.id === id))
+      if (!owner) return respond(config, 404, { detail: 'Not found.' })
+      const user = auth ? authedUser(auth) : null
+      if (!isPublic(owner) && !(user && user.username === owner.owner)) return respond(config, 404, { detail: 'Not found.' })
+      return respond(config, 200, new Blob(['image-bytes'], { type: 'image/png' }))
+    }
+    const publicList = path.match(/^\/workers\/(\d+)\/portfolio\/$/)
+    if (publicList) {
+      if (method !== 'GET') return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+      const found = projects.filter((p) => isPublic(p) && profiles.get(p.owner)?.id === Number(publicList[1]))
+      return respond(config, 200, found.map(publicCard))
+    }
+    const publicOne = path.match(/^\/portfolio\/(\d+)\/$/)
+    if (publicOne) {
+      if (method !== 'GET') return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+      const found = projects.find((p) => p.id === Number(publicOne[1]) && isPublic(p))
+      return found ? respond(config, 200, publicFull(found)) : respond(config, 404, { detail: 'No PortfolioProject matches the given query.' })
+    }
+
+    // everything below is the signed-in worker's own portfolio
+    const user = authedUser(auth)
+    if (!user) return respond(config, 401, { detail: 'Authentication credentials were not provided.' })
+    if (user.role !== 'worker') return respond(config, 403, { detail: 'Only worker accounts can manage a professional profile.' })
+    const mine = projects.filter((p) => p.owner === user.username)
+
+    if (path === '/workers/me/portfolio/') {
+      if (method === 'GET') return respond(config, 200, mine.map(ownerCard))
+      if (method === 'POST') {
+        if (!profiles.get(user.username)) return respond(config, 404, { detail: 'Create your professional profile before adding projects.' })
+        const errors = projectErrors(body, { partial: false, worker: user.username })
+        if (Object.keys(errors).length) return respond(config, 400, errors)
+        const project = addProject(user.username, { ...body, skillIds: body.skill_ids ?? [] })
+        return respond(config, 201, ownerFull(project))
+      }
+    }
+    const one = path.match(/^\/workers\/me\/portfolio\/(\d+)\/$/)
+    if (one) {
+      const project = mine.find((p) => p.id === Number(one[1]))
+      if (!project) return respond(config, 404, { detail: 'No PortfolioProject matches the given query.' })
+      if (method === 'GET') return respond(config, 200, ownerFull(project))
+      if (method === 'PATCH') {
+        const errors = projectErrors(body, { partial: true, worker: user.username })
+        if (Object.keys(errors).length) return respond(config, 400, errors)
+        const { skill_ids: skillIds, ...fields } = body
+        Object.assign(project, fields)
+        if (skillIds) project.skillIds = skillIds
+        return respond(config, 200, ownerFull(project))
+      }
+      if (method === 'DELETE') {
+        projects.splice(projects.indexOf(project), 1)
+        return respond(config, 204, undefined)
+      }
+    }
+    const upload = path.match(/^\/workers\/me\/portfolio\/(\d+)\/images\/$/)
+    if (upload && method === 'POST') {
+      const project = mine.find((p) => p.id === Number(upload[1]))
+      if (!project) return respond(config, 404, { detail: 'No PortfolioProject matches the given query.' })
+      const file = body.image
+      if (!(file instanceof File) || !file.type.startsWith('image/') || file.name.includes('corrupt')) {
+        return respond(config, 400, { image: ['That file is not a readable image.'] })
+      }
+      if (project.images.length >= 8) return respond(config, 400, { image: ['A project can have at most 8 photographs.'] })
+      imageCounter += 1
+      const image = { id: imageCounter, caption: body.caption ?? '', display_order: project.images.length }
+      project.images.push(image)
+      return respond(config, 201, { id: image.id, url: imageUrl(image.id), caption: image.caption, display_order: image.display_order, uploaded_at: '2026-12-01T10:00:00Z' })
+    }
+    const imageOne = path.match(/^\/workers\/me\/portfolio\/(\d+)\/images\/(\d+)\/$/)
+    if (imageOne) {
+      const project = mine.find((p) => p.id === Number(imageOne[1]))
+      const image = project?.images.find((i) => i.id === Number(imageOne[2]))
+      if (!image) return respond(config, 404, { detail: 'Not found.' })
+      if (method === 'PATCH') {
+        Object.assign(image, body)
+        return respond(config, 200, { id: image.id, url: imageUrl(image.id), caption: image.caption, display_order: image.display_order, uploaded_at: '2026-12-01T10:00:00Z' })
+      }
+      if (method === 'DELETE') {
+        project.images.splice(project.images.indexOf(image), 1)
+        return respond(config, 204, undefined)
+      }
+    }
+    return respond(config, 405, { detail: `Method "${method}" not allowed.` })
+  }
+
+  function addProject(username, fields = {}) {
+    projectCounter += 1
+    const project = {
+      id: projectCounter,
+      owner: username,
+      title: 'A project',
+      description: 'What was done.',
+      problem_statement: 'The problem.',
+      solution_description: 'The solution.',
+      completion_date: '2026-03-01',
+      location: '',
+      visibility: 'private',
+      skillIds: [],
+      images: [],
+      ...fields,
+    }
+    projects.push(project)
+    return project
+  }
+  function addProjectImage(project, caption = '') {
+    imageCounter += 1
+    project.images.push({ id: imageCounter, caption, display_order: project.images.length })
+    return imageCounter
+  }
+
   function handleWorkers(config, method, target, body, auth) {
     if (target !== 'me') {
       // Public, read-only.
@@ -392,6 +559,10 @@ export function createFakeBackend() {
       return respond(config, 200, publicUser(user))
     }
 
+    const apiPath = url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/api/, '')
+    if (/^\/(workers\/(me|\d+)\/portfolio|portfolio)\//.test(apiPath)) {
+      return handlePortfolio(config, method, apiPath, body, auth)
+    }
     if (url === '/skills/categories/' || url === '/skills/' || url.startsWith('/workers/me/skills/')) {
       return handleSkills(config, method, url, body, auth)
     }
@@ -426,6 +597,9 @@ export function createFakeBackend() {
     profiles,
     addWorkerSkill,
     workerSkills,
+    addProject,
+    addProjectImage,
+    projects,
     callsTo: (url) => state.calls.filter((c) => c.url === url),
   }
 }

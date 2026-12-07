@@ -63,7 +63,7 @@ export default function Navbar() {
                       {link.label}
                     </Link>
                   ) : (
-                    <NavLink className="nav-link" to={link.to} end>
+                    <NavLink className="nav-link" to={link.to} end={link.end !== false}>
                       {link.label}
                     </NavLink>
                   )}

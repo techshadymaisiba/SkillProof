@@ -2,7 +2,7 @@
 
 > Proof of skill beyond the certificate.
 
-**Status: early development.** Sign-up and login exist, and workers can build a professional profile, with the skills they offer, that customers can view. There are no dashboards, job records, reviews or search yet.
+**Status: early development.** Sign-up and login exist, and workers can build a professional profile, list the skills they offer, and document completed projects with photographs, all of which customers can view. There are no dashboards, job requests, reviews or search yet.
 
 ## What is SkillProof?
 
@@ -49,6 +49,7 @@ skillproof/
 │   │   └── tests/
 │   ├── skills/              The catalogue of skill categories and skills (public, read-only API)
 │   ├── workers/             Worker profiles and the skills each worker offers
+│   ├── portfolio/           Documented projects and their photographs (private storage)
 │   │   ├── models.py        WorkerProfile
 │   │   ├── views.py, urls.py, serializers.py   Profile API
 │   │   ├── admin.py, validators.py
@@ -66,6 +67,7 @@ skillproof/
 │       ├── pages/           Landing, Register, Login, Account, MyProfile, PublicProfile, NotFound
 │       ├── workers/         ProfileForm, Avatar, AvailabilityBadge, profile form logic
 │       ├── skills/          SkillsSection (worker editor), SkillsList (public view)
+│       ├── portfolio/       Project form (four steps), ProjectView, SelectedWork, ProtectedImage
 │       ├── test/            Test setup and an in-memory fake of the API (tests only)
 │       └── index.css        Design tokens and Bootstrap overrides
 ├── .gitignore
@@ -347,6 +349,55 @@ The public profile (`GET /api/workers/<id>/`) lists the worker's skills grouped 
 
 Workers see **Skills & Specializations** under their profile form at `/profile` once the profile exists. They pick a category, pick a skill, optionally add years and a level, and add it; they can add as many as they like, edit them, and remove them after a confirmation. Skills save as they are added, so the profile form does not need saving again. Customers and visitors see the same skills on the public profile, read-only.
 
+## Portfolio and project evidence
+
+Workers document work they have completed. **A portfolio entry is the worker's own account of the work. It is never presented as verified**, and the public pages say so.
+
+| Model | Purpose |
+| ----- | ------- |
+| `PortfolioProject` | Title, description (the work), problem, solution, completion date (not in the future), optional location, and visibility: Public or Private. New projects are **Private** until the worker publishes them |
+| `ProjectSkill` | Links a project to skills. Only skills already on the worker's own profile can be linked, and removing a skill from the profile removes it from that worker's projects |
+| `ProjectImage` | A photograph with an optional caption and a display order. At most **8** per project |
+
+### Endpoints
+
+| Method and URL | Who | Behaviour |
+| -------------- | --- | --------- |
+| `GET`, `POST /api/workers/me/portfolio/` | Worker | List own projects (public and private) / create one (JSON) |
+| `GET`, `PATCH`, `DELETE /api/workers/me/portfolio/<id>/` | Worker | One of their own projects |
+| `POST /api/workers/me/portfolio/<id>/images/` | Worker | Upload one photograph (`multipart/form-data`: `image`, optional `caption`) |
+| `PATCH`, `DELETE /api/workers/me/portfolio/<id>/images/<image_id>/` | Worker | Change a caption or order / remove a photograph |
+| `GET /api/workers/<worker_id>/portfolio/` | Anyone | That worker's public projects |
+| `GET /api/portfolio/<id>/` | Anyone | One public project in full |
+| `GET /api/portfolio/images/<id>/` | See below | The photograph itself |
+
+Skills are written with `skill_ids` (a list). Photographs are sent one request each so progress and errors are per photograph.
+
+### Permissions
+
+- The worker endpoints act only on the signed-in worker's own projects. Another worker's project or photograph returns `404`, exactly as if it did not exist. Customers and administrators get `403`, signed-out visitors `401`.
+- The public endpoints are read-only and only ever see **public** projects of active worker accounts. A private project is a `404` to everyone, including a worker asking about someone else's.
+- A project's photographs follow its visibility the moment it changes. Suspended or deactivated accounts' projects are not public.
+
+### How photographs are stored and protected
+
+Hiding a private photograph in the page would not protect it if its address were public, so the files are kept where no address leads to them:
+
+- Photographs are written to **`backend/private_media/`**, not `backend/media/`. Only `media/` is served at `/media/`. `private_media/` has no URL at all.
+- Every photograph is delivered by one Django view, `GET /api/portfolio/images/<id>/`. For a **public** project anyone may fetch it. For a **private** project only its owner can, and must send their access token; everyone else gets `404`. Private photographs are sent with `Cache-Control: private, no-store`.
+- Because an `<img>` tag cannot send a token, the owner's screens fetch photographs with the token and show a local copy. Public pages use ordinary images.
+- Stored file names are random, and no API response contains them.
+- Every upload is checked and **re-encoded**: it must really be a JPEG, PNG or WebP image (a renamed file is refused), up to 5 MB and 50 megapixels. Re-encoding removes EXIF metadata, **including the GPS position phones put in photographs**, so job sites and customers' homes are not revealed. It also applies the camera's rotation and reduces the longest side to 1600 pixels.
+- Deleting a photograph, or a project, deletes the files from disk.
+
+**Local setup.** Nothing to configure: `private_media/` is created when the first photograph is uploaded, and both `media/` and `private_media/` are ignored by Git. Back up `private_media/` along with the database. **In production, never serve `private_media/` from the web server;** only the Django view should read it. One limit worth knowing: once a public photograph has been fetched, a browser or someone who saved it may still have a copy after the project is made private. Private photographs are never cached.
+
+### In the app
+
+- **My Portfolio** (`/profile/portfolio`, workers only) lists the worker's projects with their visibility, a cover photograph, and actions to edit, make public or private, and delete (after a confirmation).
+- **Add a project / Edit** is a four-step form: **Project** (title, description, problem, solution), **Details** (completion date, location, skills from the worker's own profile), **Photographs** (previews, captions, remove before upload, up to 8), and **Review** (a preview exactly as visitors will see it, and the Public/Private choice). Saving creates or updates the project, then uploads each new photograph. If a photograph fails, the project stays saved and nothing is created twice.
+- **Selected Work** on a public profile lists public projects. Each opens `/workers/:workerId/portfolio/:projectId`, a full page with the work, problem, solution, skills used and photographs with captions. There are no editing controls, ratings, reviews, customer names or badges.
+
 ## Database migrations
 
 Run from `backend/` with the virtual environment active:
@@ -374,6 +425,7 @@ Sign in at <http://127.0.0.1:8000/admin/>.
 - **Worker profiles** lists name, user, location, experience, availability and creation date, with search and filters. The user must have the Worker role. A profile's skills are edited on the same page.
 - **Skill categories** and **Skills** manage the catalogue: search, filter skills by category, and add skills to a category on its own page.
 - **Worker skills** lists which worker has which skill, with search and filters by category and proficiency.
+- **Portfolio projects** lists each project with its worker, visibility and number of photographs, with search and filters. Skills are edited inline. Photographs can be reviewed and removed there but not uploaded, because uploads go through the API, which checks and cleans every file.
 
 To suspend someone, open their user (or account) and set the status to Suspended.
 
@@ -418,7 +470,7 @@ cd backend
 python manage.py test
 ```
 
-The suite covers worker profile validation and role rules the profile API: ownership, customer restrictions, public access, validation and photo upload (`workers/tests/`), the skills catalogue (`skills/tests/`), the worker skills API (`workers/tests/test_skills_api.py`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
+The suite covers worker profile validation and role rules the profile API: ownership, customer restrictions, public access, validation and photo upload (`workers/tests/`), the skills catalogue (`skills/tests/`), the worker skills API (`workers/tests/test_skills_api.py`), portfolio projects, ownership and visibility, photograph validation and processing, and **private photograph access** (`portfolio/tests/`), accounts, roles, status and contact validation (`accounts/tests/test_models.py`), and the API: registration, login, refresh, `/me/`, roles, suspension and rate limiting (`accounts/tests/test_api.py`). The full run takes about half a minute because of password hashing.
 
 ### Frontend
 
@@ -429,7 +481,7 @@ npm run test:watch  # re-run on change
 npm run lint
 ```
 
-The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests; it follows the real endpoints, including the worker profile ones). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is). `src/skills/Skills.test.jsx` covers the skills editor (browsing, adding, editing, removing, duplicates, validation, loading and errors) and the public skills list. `src/workers/Profiles.test.jsx` covers the profile screens: onboarding, validation, create and edit (only changed fields are sent), photo preview, upload and removal, loading and error states, access for customers, and the public profile.
+The tests run the real app, router, auth provider and Axios interceptors against a small in-memory fake of the Django API (`src/test/fakeBackend.js`, used only by tests; it follows the real endpoints, including the worker profile ones). They cover registration (worker, customer, validation, duplicates, no administrator option), login (success, wrong password, suspended account, throttling, network failure, "keep me signed in"), session restore after a reload, logout, protected routes with the return-to-page behaviour, role-restricted routes, role-based navigation, access-token renewal, a failed refresh, and where tokens are stored (and that the password never is). `src/portfolio/Portfolio.test.jsx` covers the portfolio list, the four-step form (validation, photographs, saving, editing and partial failures) and the public Selected Work and project pages. `src/skills/Skills.test.jsx` covers the skills editor (browsing, adding, editing, removing, duplicates, validation, loading and errors) and the public skills list. `src/workers/Profiles.test.jsx` covers the profile screens: onboarding, validation, create and edit (only changed fields are sent), photo preview, upload and removal, loading and error states, access for customers, and the public profile.
 
 ## License
 

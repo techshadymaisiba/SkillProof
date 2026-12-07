@@ -8,6 +8,7 @@ import { useAuth } from '../auth/useAuth.js'
 import { EmptyState, ErrorAlert, Loading } from '../components/ui/Feedback.jsx'
 import Avatar from '../workers/Avatar.jsx'
 import AvailabilityBadge from '../workers/AvailabilityBadge.jsx'
+import SelectedWork from '../portfolio/SelectedWork.jsx'
 import SkillsList from '../skills/SkillsList.jsx'
 import { formatExperience } from '../workers/profileForm.js'
 
@@ -89,6 +90,7 @@ export default function PublicProfile() {
           )}
 
           <SkillsList groups={profile.skills ?? []} />
+          <SelectedWork workerId={profile.id} />
         </section>
 
         <aside className="col-lg-4" aria-labelledby="details-title">

@@ -475,8 +475,8 @@ describe('role-based navigation', () => {
     expect(link(null)).toEqual(['Home', 'How it works'])
   })
 
-  it('shows signed-in workers their profile and account, and customers only their account', () => {
-    expect(link({ role: ROLES.WORKER })).toEqual(['Home', 'How it works', 'My Profile', 'Account'])
+  it('shows signed-in workers their profile, portfolio and account, and customers only their account', () => {
+    expect(link({ role: ROLES.WORKER })).toEqual(['Home', 'How it works', 'My Profile', 'My Portfolio', 'Account'])
     expect(link({ role: ROLES.CUSTOMER })).toEqual(['Home', 'How it works', 'Account'])
   })
 

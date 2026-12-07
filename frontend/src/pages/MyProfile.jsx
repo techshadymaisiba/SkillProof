@@ -80,6 +80,16 @@ function ProfileEditor({ profile, onSaved }) {
         <aside className="col-lg-4">
           <AccountPanel />
           {profile && (
+            <section className="sp-side-panel" aria-labelledby="portfolio-panel-title">
+              <h2 id="portfolio-panel-title" className="sp-side-title">Your portfolio</h2>
+              <p className="sp-side-text">
+                Show what you have done. Document completed projects with photographs, and choose which ones
+                are public.
+              </p>
+              <Link to="/profile/portfolio" className="btn btn-outline-primary btn-sm">Open my portfolio</Link>
+            </section>
+          )}
+          {profile && (
             <section className="sp-side-panel" aria-labelledby="public-panel-title">
               <h2 id="public-panel-title" className="sp-side-title">How customers see you</h2>
               <p className="sp-side-text">
