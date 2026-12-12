@@ -64,6 +64,13 @@ export default function PublicProfile() {
         </div>
       )}
 
+      {user?.role === ROLES.CUSTOMER && (
+        <div className="sp-owner-bar">
+          <span>Need this worker's skills? Send them a request directly.</span>
+          <Link to={`/requests/new?worker=${profile.id}`} className="btn btn-primary btn-sm">Request this worker</Link>
+        </div>
+      )}
+
       <header className="sp-profile-head">
         <Avatar photo={profile.profile_photo} name={profile.professional_name} />
         <div className="sp-profile-id">

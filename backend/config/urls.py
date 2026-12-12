@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/skills/", include("skills.urls")),
     path("api/workers/", include("workers.urls")),
     path("api/", include("portfolio.urls")),
+    path("api/jobs/", include("jobs.urls")),
 ]
 
 # Serve uploaded media (e.g. profile photos) from the dev server only.

@@ -375,3 +375,35 @@ div.sp-project-photo.sp-photo-placeholder { min-height: 16rem; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---- Job requests (Phase 8) ---- */
+.sp-narrow-form { max-width: 44rem; }
+.sp-job-list { margin: 1.5rem 0 0; padding: 0; border-top: 1px solid var(--sp-line); }
+.sp-job-row { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem 0; border-bottom: 1px solid var(--sp-line); }
+.sp-job-title { font-family: var(--sp-serif); font-size: 1.25rem; margin: 0 0 0.25rem; }
+.sp-job-meta { color: var(--sp-muted); font-size: 0.92rem; margin: 0 0 0.25rem; }
+.sp-job-row-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+.sp-job-extra { font-size: 0.9rem; color: var(--sp-muted); }
+.sp-job-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem 1.5rem; }
+.sp-job-back { margin-bottom: 1.25rem; }
+.sp-job-facts { max-width: 40rem; margin: 1rem 0 1.5rem; }
+.sp-job-description { max-width: 42rem; white-space: pre-line; font-size: 1.05rem; }
+.sp-job-panel { background: var(--sp-paper); border: 1px solid var(--sp-line); padding: 1.25rem; margin: 1rem 0; max-width: 42rem; }
+.sp-job-photos { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0; }
+.sp-job-photo { width: 10rem; height: 7.5rem; object-fit: cover; border: 1px solid var(--sp-line); display: block; }
+.sp-job-caption { font-size: 0.85rem; color: var(--sp-muted); margin: 0.25rem 0 0; max-width: 10rem; }
+.sp-job-files { margin: 0.75rem 0 0; }
+.sp-job-files li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; border-bottom: 1px solid var(--sp-line); }
+.sp-job-responses { max-width: 44rem; }
+.sp-job-response { background: var(--sp-paper); border: 1px solid var(--sp-line); padding: 1rem 1.25rem; margin-bottom: 0.9rem; max-width: 44rem; }
+.sp-job-response-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.sp-job-response-name { font-family: var(--sp-serif); font-size: 1.1rem; margin: 0; }
+.sp-job-message { white-space: pre-line; margin: 0.5rem 0; }
+.sp-status { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 0.15rem 0.6rem; border: 1px solid var(--sp-field); color: var(--sp-charcoal); background: transparent; white-space: nowrap; }
+.sp-status-open, .sp-status-pending { color: var(--sp-forest); border-color: var(--sp-forest); }
+.sp-status-accepted { color: var(--sp-ivory); background: var(--sp-forest); border-color: var(--sp-forest); }
+.sp-status-declined, .sp-status-withdrawn, .sp-status-cancelled { color: var(--sp-muted); }
+@media (min-width: 768px) {
+  .sp-job-row { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 1.5rem; }
+  .sp-job-row-side { flex-direction: column; align-items: flex-end; flex: 0 0 11rem; }
+}

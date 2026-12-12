@@ -33,3 +33,16 @@ class IsWorker(BasePermission):
             return False
         account = Account.objects.filter(user=user).only("role").first()
         return account is not None and account.role == Role.WORKER
+
+
+class IsCustomer(BasePermission):
+    """Allow only accounts whose role is CUSTOMER."""
+
+    message = "Only customer accounts can create and manage job requests."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        account = Account.objects.filter(user=user).only("role").first()
+        return account is not None and account.role == Role.CUSTOMER

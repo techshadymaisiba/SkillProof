@@ -7,13 +7,18 @@ import Layout from './components/Layout.jsx'
 import Account from './pages/Account.jsx'
 import Landing from './pages/Landing.jsx'
 import Login from './pages/Login.jsx'
+import CreateRequest from './pages/CreateRequest.jsx'
 import MyPortfolio from './pages/MyPortfolio.jsx'
 import MyProfile from './pages/MyProfile.jsx'
+import MyRequests from './pages/MyRequests.jsx'
+import MyResponses from './pages/MyResponses.jsx'
 import NotFound from './pages/NotFound.jsx'
 import ProjectEditor from './pages/ProjectEditor.jsx'
 import PublicProject from './pages/PublicProject.jsx'
 import PublicProfile from './pages/PublicProfile.jsx'
 import Register from './pages/Register.jsx'
+import RequestDetails from './pages/RequestDetails.jsx'
+import WorkerRequests from './pages/WorkerRequests.jsx'
 
 export default function App() {
   return (
@@ -41,6 +46,20 @@ export default function App() {
           <Route path="profile/portfolio" element={<MyPortfolio />} />
           <Route path="profile/portfolio/new" element={<ProjectEditor />} />
           <Route path="profile/portfolio/:id/edit" element={<ProjectEditor />} />
+          <Route path="work/available" element={<WorkerRequests mode="available" />} />
+          <Route path="work/sent" element={<WorkerRequests mode="sent" />} />
+          <Route path="work/responses" element={<MyResponses />} />
+        </Route>
+
+        {/* Customers only: their own requests. */}
+        <Route element={<ProtectedRoute roles={[ROLES.CUSTOMER]} />}>
+          <Route path="requests" element={<MyRequests />} />
+          <Route path="requests/new" element={<CreateRequest />} />
+        </Route>
+
+        {/* One page for both roles; the backend returns only what each may see. */}
+        <Route element={<ProtectedRoute roles={[ROLES.CUSTOMER, ROLES.WORKER]} />}>
+          <Route path="requests/:id" element={<RequestDetails />} />
         </Route>
 
         <Route path="*" element={<NotFound />} />
