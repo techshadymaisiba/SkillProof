@@ -7,6 +7,7 @@ from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.choices import Role
@@ -99,6 +100,9 @@ def worker_queryset(queryset, worker):
 
 
 class JobCreateView(CustomerView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "job_create"
+
     def post(self, request):
         serializer = JobRequestCreateSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
@@ -161,6 +165,9 @@ class JobResponseDeclineView(_ResponseDecisionView):
 
 class JobImageCreateView(CustomerView):
     """POST one photograph (multipart/form-data: image, caption)."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "job_upload"
 
     parser_classes = [MultiPartParser, FormParser]
 
@@ -308,6 +315,9 @@ class MyResponsesView(WorkerView):
 
 
 class RespondView(WorkerView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "job_respond"
+
     def post(self, request, pk):
         worker = self.worker()
         # Unrelated workers get a 404, so a private direct request is not even confirmed to exist.

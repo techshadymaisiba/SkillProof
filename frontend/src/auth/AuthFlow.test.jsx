@@ -475,9 +475,12 @@ describe('role-based navigation', () => {
     expect(link(null)).toEqual(['Home', 'How it works'])
   })
 
-  it('shows signed-in workers their profile, portfolio and account, and customers only their account', () => {
-    expect(link({ role: ROLES.WORKER })).toEqual(['Home', 'How it works', 'My Profile', 'My Portfolio', 'Account'])
-    expect(link({ role: ROLES.CUSTOMER })).toEqual(['Home', 'How it works', 'Account'])
+  it('gives each signed-in role only its own links', () => {
+    expect(link({ role: ROLES.WORKER })).toEqual([
+      'Home', 'How it works', 'My Profile', 'My Portfolio',
+      'Available Requests', 'Requests Sent to Me', 'My Responses', 'Account',
+    ])
+    expect(link({ role: ROLES.CUSTOMER })).toEqual(['Home', 'How it works', 'My Requests', 'Create Request', 'Account'])
   })
 
   it('adds the Django Admin link for administrators only', () => {

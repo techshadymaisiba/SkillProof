@@ -7,6 +7,7 @@ development only; see the README for the full list.
 """
 
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -17,7 +18,27 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # --- Core -------------------------------------------------------------------
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "True") == "True"
+def _load_env_file(path):
+    """
+    Read KEY=value lines from backend/.env into the environment (real environment
+    variables win). Tiny on purpose, so no extra dependency is needed.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env_file(BASE_DIR / ".env")
+
+# Secure by default: debug mode is OFF unless explicitly switched on (see .env.example).
+DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() in ("1", "true", "yes")
 
 # The secret key also signs JWTs. A throwaway key is allowed in development
 # only; outside DEBUG the key must come from the environment.
@@ -26,7 +47,10 @@ if not SECRET_KEY:
     if DEBUG:
         SECRET_KEY = "dev-only-insecure-key-change-me-before-any-real-use"
     else:
-        raise ImproperlyConfigured("Set the DJANGO_SECRET_KEY environment variable.")
+        raise ImproperlyConfigured(
+            "Set DJANGO_SECRET_KEY. For local development, copy .env.example to .env "
+            "(it sets DJANGO_DEBUG=True)."
+        )
 elif not DEBUG and len(SECRET_KEY) < 32:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be at least 32 characters.")
 
@@ -119,6 +143,10 @@ REST_FRAMEWORK = {
         "auth_login": "10/minute",
         "auth_register": "10/minute",
         "auth_refresh": "30/minute",
+        # Per signed-in user: stops a single account flooding the job endpoints.
+        "job_create": "20/hour",
+        "job_respond": "60/hour",
+        "job_upload": "60/hour",
     },
 }
 
@@ -156,6 +184,33 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"
 USE_I18N = True
 USE_TZ = True
+
+
+# --- Request limits and production hardening -------------------------------
+
+# Largest non-file request body Django will read into memory. (File uploads are
+# limited per file in the serializers; also cap the request size at the web server.)
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+
+if not DEBUG:
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "True") == "True"
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    # Behind a reverse proxy that terminates HTTPS, set DJANGO_BEHIND_PROXY=True.
+    if os.environ.get("DJANGO_BEHIND_PROXY") == "True":
+        SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+
+# --- Tests --------------------------------------------------------------------
+
+# Real password hashing is deliberately slow; the test suite creates hundreds of users.
+# This applies only to `manage.py test` and never to a running server.
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
 # --- Static files -----------------------------------------------------------

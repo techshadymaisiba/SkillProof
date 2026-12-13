@@ -22,6 +22,7 @@ from accounts.validators import (
     validate_photo_size,
 )
 
+from portfolio.images import ImageRejected, process_upload
 from skills.models import Skill, SkillCategory
 from skills.serializers import CategoryBriefSerializer, SkillBriefSerializer
 
@@ -51,6 +52,15 @@ class WorkerProfileSerializer(serializers.ModelSerializer):
         allow_null=True,
         validators=[validate_photo_extension, validate_photo_size],
     )
+
+    def validate_profile_photo(self, uploaded):
+        """Re-encode the photo: removes EXIF (GPS) data, applies rotation, limits the size."""
+        if uploaded is None:
+            return None  # clearing the photo
+        try:
+            return process_upload(uploaded)
+        except ImageRejected as error:
+            raise serializers.ValidationError(str(error))
 
     class Meta:
         model = WorkerProfile
