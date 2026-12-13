@@ -20,6 +20,7 @@ export function createFakeBackend() {
     saves: 0,
   }
   const profiles = new Map() // username -> profile
+  const extraHandlers = [] // fakes for other API areas (see fakeJobs.js)
   let profileCounter = 0
 
   const publicUser = (u) => ({
@@ -570,6 +571,11 @@ export function createFakeBackend() {
     const workers = url.match(/^\/workers\/(me|\d+)\/$/)
     if (workers) return handleWorkers(config, method, workers[1], body, auth)
 
+    for (const handler of extraHandlers) {
+      const result = handler(config, method, apiPath, body, auth)
+      if (result) return result
+    }
+
     return respond(config, 404, { detail: 'Not found.' })
   }
 
@@ -578,6 +584,12 @@ export function createFakeBackend() {
 
   return {
     state,
+    /** Register a fake for another part of the API: (config, method, apiPath, body, auth) => response | null. */
+    addHandler: (handler) => extraHandlers.push(handler),
+    respond,
+    authedUser,
+    SKILLS,
+    CATEGORIES,
     addUser,
     users,
     /** Simulate a user who signed in earlier: returns their tokens. */
