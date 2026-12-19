@@ -3,7 +3,8 @@
  * response shapes and rules of the real serializers and services (visibility,
  * skill matching, one active response per worker, one accepted response).
  */
-const STATUS = { open: 'Open', pending: 'Pending', accepted: 'Accepted', declined: 'Declined', cancelled: 'Cancelled', completed: 'Completed' }
+const STATUS = { open: 'Open', pending: 'Pending', accepted: 'Accepted', awaiting_confirmation: 'Awaiting confirmation', declined: 'Declined', cancelled: 'Cancelled', completed: 'Completed' }
+const CSTATUS = { submitted: 'Awaiting the customer', confirmed: 'Confirmed by the customer', rejected: 'Rejected by the customer' }
 const RSTATUS = { pending: 'Pending', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn' }
 const LIVE = ['open', 'pending']
 
@@ -40,6 +41,9 @@ export function installFakeJobs(backend) {
       status: 'open',
       assignedTo: null, // worker username
       images: [],
+      completions: [],
+      review: null,
+      completed_at: null,
       created_at: '2026-12-01T10:00:00Z',
       ...fields,
     }
@@ -100,12 +104,26 @@ export function installFakeJobs(backend) {
     assigned_worker: brief(profileOf(job.assignedTo)),
     response_count: responses.filter((r) => r.jobId === job.id && ['pending', 'accepted'].includes(r.status)).length,
   })
+  const completionViews = (job) =>
+    [...job.completions].reverse().map((c) => ({
+      id: c.id, description: c.description, status: c.status, status_label: CSTATUS[c.status],
+      submitted_at: c.submitted_at, responded_at: c.responded_at ?? null, rejection_reason: c.rejection_reason ?? '', images: [],
+    }))
+  const reviewView = (job) =>
+    job.review && {
+      id: job.review.id, rating: job.review.rating, comment: job.review.comment,
+      reviewer_name: 'Customer', skill: skillBrief(job.skillId).name, created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z',
+    }
   const customerDetail = (job) => ({
     ...customerList(job),
     description: job.description,
     images: imageViews(job),
     can_edit: LIVE.includes(job.status),
     can_cancel: LIVE.includes(job.status),
+    completions: completionViews(job),
+    review: reviewView(job),
+    can_review: job.status === 'completed' && !job.review,
+    completed_at: job.completed_at,
     updated_at: job.created_at,
   })
 
@@ -127,6 +145,10 @@ export function installFakeJobs(backend) {
     my_response: mine(job, user)[0] ? responseView(mine(job, user)[0]) : null,
     can_respond: LIVE.includes(job.status) && mine(job, user).length === 0,
     is_assigned_to_me: job.assignedTo === user.username,
+    can_submit_completion: job.assignedTo === user.username && job.status === 'accepted',
+    completions: job.assignedTo === user.username ? completionViews(job) : [],
+    review: job.assignedTo === user.username ? reviewView(job) : null,
+    completed_at: job.completed_at,
   })
 
   const conflict = (config, detail) => respond(config, 409, { detail })
@@ -266,6 +288,60 @@ export function installFakeJobs(backend) {
       const image = { id: imageCounter, caption: body.caption ?? '' }
       job.images.push(image)
       return respond(config, 201, imageViews({ images: [image] })[0])
+    }
+
+    // ----- completion and reviews (Phase 11)
+    const phase = path.match(/^\/jobs\/(\d+)\/(completion|completion\/confirm|completion\/reject|review)\/$/)
+    if (phase) {
+      const target = jobs.find((j) => j.id === Number(phase[1]))
+      const action = phase[2]
+      if (action === 'completion') {
+        if (!isWorker) return respond(config, 403, { detail: 'Only worker accounts can do this.' })
+        if (!target || !visibleToWorker(target, user)) return notFound(config)
+        if (target.assignedTo !== user.username) return respond(config, 403, { detail: 'Only the worker assigned to this request can submit it as complete.' })
+        if (!body.description?.trim()) return respond(config, 400, { description: ['This field may not be blank.'] })
+        if (target.status !== 'accepted') return conflict(config, 'Only an accepted request can be submitted as complete.')
+        const completion = { id: target.completions.length + 1, description: body.description, status: 'submitted', submitted_at: '2026-12-09T10:00:00Z' }
+        target.completions.push(completion)
+        target.status = 'awaiting_confirmation'
+        return respond(config, 201, completionViews(target)[0])
+      }
+      if (!isCustomer) return respond(config, 403, { detail: 'Only customer accounts can create and manage job requests.' })
+      if (!target || target.customer !== user.username) return notFound(config)
+      const open = target.completions.find((c) => c.status === 'submitted')
+      if (action === 'completion/confirm') {
+        if (!open) return conflict(config, 'There is no submitted work waiting for your answer.')
+        open.status = 'confirmed'
+        open.responded_at = '2026-12-10T10:00:00Z'
+        target.status = 'completed'
+        target.completed_at = '2026-12-10T10:00:00Z'
+        return respond(config, 200, customerDetail(target))
+      }
+      if (action === 'completion/reject') {
+        if (!body.reason?.trim()) return respond(config, 400, { reason: ['This field may not be blank.'] })
+        if (!open) return conflict(config, 'There is no submitted work waiting for your answer.')
+        open.status = 'rejected'
+        open.rejection_reason = body.reason
+        open.responded_at = '2026-12-10T10:00:00Z'
+        target.status = 'accepted'
+        return respond(config, 200, customerDetail(target))
+      }
+      // review
+      const errors = {}
+      if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) errors.rating = ['A valid integer is required.']
+      if (!body.comment?.trim()) errors.comment = ['This field may not be blank.']
+      if (Object.keys(errors).length) return respond(config, 400, errors)
+      if (method === 'POST') {
+        if (target.status !== 'completed') return conflict(config, 'You can review a job only after you have confirmed it was completed.')
+        if (target.review) return conflict(config, 'You have already reviewed this job.')
+        target.review = { id: 1, rating: body.rating, comment: body.comment }
+        return respond(config, 201, reviewView(target))
+      }
+      if (method === 'PATCH') {
+        if (!target.review) return conflict(config, 'There is no review of yours to change.')
+        Object.assign(target.review, { rating: body.rating, comment: body.comment })
+        return respond(config, 200, reviewView(target))
+      }
     }
 
     // ----- worker responses

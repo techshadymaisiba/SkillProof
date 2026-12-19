@@ -326,7 +326,11 @@ describe('public worker profile: skills', () => {
   it('says the details are self-reported and shows no invented reputation', async () => {
     renderApp('/workers/1')
     expect(await screen.findByText(/described by the worker and have not been independently verified/i)).toBeInTheDocument()
-    expect(screen.queryByText(/rating|review|certified|verified badge|%/i)).not.toBeInTheDocument()
+    // Reviews are a real feature now, so the words appear; an invented reputation must not.
+    expect(await screen.findByText('No reviews yet.')).toBeInTheDocument()
+    expect(screen.getByText('No ratings yet.')).toBeInTheDocument()
+    expect(document.querySelector('.sp-stars')).toBeNull()
+    expect(screen.queryByText(/certified|verified badge|%/i)).not.toBeInTheDocument()
   })
 
   it('shows no editing controls to a signed-out visitor', async () => {

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, views_completion
 
 urlpatterns = [
     # Customer
@@ -27,6 +27,15 @@ urlpatterns = [
     path("<int:pk>/respond/", views.RespondView.as_view(), name="job-respond"),
     path("responses/<int:pk>/", views.ResponseUpdateView.as_view(), name="job-response-update"),
     path("responses/<int:pk>/withdraw/", views.ResponseWithdrawView.as_view(), name="job-response-withdraw"),
+    # Completion: the assigned worker submits; only the owning customer confirms or rejects
+    path("<int:pk>/completion/", views_completion.CompletionSubmitView.as_view(), name="job-completion"),
+    path("<int:pk>/completion/confirm/", views_completion.CompletionConfirmView.as_view(), name="job-completion-confirm"),
+    path("<int:pk>/completion/reject/", views_completion.CompletionRejectView.as_view(), name="job-completion-reject"),
+    path(
+        "completion-images/<int:pk>/file/",
+        views_completion.CompletionImageFileView.as_view(),
+        name="job-completion-image-file",
+    ),
     # Shared (owner customer or authorised worker)
     path("images/<int:pk>/file/", views.JobImageFileView.as_view(), name="job-image-file"),
     path("<int:pk>/", views.JobDetailView.as_view(), name="job-detail"),

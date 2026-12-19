@@ -7,6 +7,7 @@ import Layout from './components/Layout.jsx'
 import Account from './pages/Account.jsx'
 import Landing from './pages/Landing.jsx'
 import Login from './pages/Login.jsx'
+import Directory from './pages/Directory.jsx'
 import CreateRequest from './pages/CreateRequest.jsx'
 import MyPortfolio from './pages/MyPortfolio.jsx'
 import MyProfile from './pages/MyProfile.jsx'
@@ -32,6 +33,7 @@ export default function App() {
         </Route>
 
         {/* Public: anyone can read a worker's profile. */}
+        <Route path="workers" element={<Directory />} />
         <Route path="workers/:id" element={<PublicProfile />} />
         <Route path="workers/:workerId/portfolio/:projectId" element={<PublicProject />} />
 

@@ -1,14 +1,20 @@
 from rest_framework import generics, status
-from rest_framework.exceptions import APIException, NotFound
+from rest_framework.exceptions import APIException, NotFound, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from accounts.choices import AccountStatus, Role
 from accounts.permissions import IsActiveAccount, IsWorker
 
+from reviews.stats import with_ratings
+
+from . import directory
 from .models import WorkerProfile, WorkerSkill
 from .serializers import (
+    DirectoryWorkerSerializer,
     PublicWorkerProfileSerializer,
     WorkerProfileSerializer,
     WorkerSkillCreateSerializer,
@@ -89,7 +95,7 @@ class PublicWorkerProfileView(generics.RetrieveAPIView):
     serializer_class = PublicWorkerProfileSerializer
     authentication_classes = []  # public: a stale token must not break the page
     permission_classes = [AllowAny]
-    queryset = (
+    queryset = with_ratings(
         WorkerProfile.objects.select_related("user__account")
         .prefetch_related("worker_skills__skill__category")
         .filter(
@@ -150,3 +156,36 @@ class MyWorkerSkillDetailView(MyWorkerSkillMixin, generics.RetrieveUpdateDestroy
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(WorkerSkillSerializer(instance).data)
+
+
+class DirectoryPagination(PageNumberPagination):
+    page_size = 12
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
+
+class WorkerDirectoryView(generics.ListAPIView):
+    """
+    GET /api/workers/   the public directory. No sign-in needed; read-only.
+
+    ?q=       words matched against name, headline, skill and trade (every word must match)
+    ?location= part of the town or area the worker gave
+    ?availability= available | busy | unavailable
+    ?skill= / ?category=  ids
+    ?sort=    newest (default) | rating
+    ?page=, ?page_size= (max 50)
+    """
+
+    serializer_class = DirectoryWorkerSerializer
+    authentication_classes = []  # public: a stale token must not break the page
+    permission_classes = [AllowAny]
+    pagination_class = DirectoryPagination
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "directory"
+
+    def get_queryset(self):
+        try:
+            queryset = directory.apply_filters(directory.listed_workers(), self.request.query_params)
+            return directory.apply_sort(queryset, self.request.query_params)
+        except directory.DirectoryQueryError as error:
+            raise ValidationError({"detail": str(error)})

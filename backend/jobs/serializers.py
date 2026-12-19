@@ -6,10 +6,12 @@ from rest_framework import serializers
 
 from portfolio.constants import ALLOWED_IMAGE_EXTENSIONS
 from portfolio.images import ImageRejected, process_upload
+from reviews.serializers import ReviewSerializer
 from skills.models import Skill
 from workers.models import WorkerProfile
 
 from . import services
+from .completion_serializers import CompletionSerializer
 from .constants import MAX_IMAGES_PER_REQUEST
 from .models import JobRequest, JobRequestImage, JobResponse
 
@@ -86,14 +88,29 @@ class CustomerJobListSerializer(JobRequestListSerializer):
 
 class CustomerJobDetailSerializer(CustomerJobListSerializer):
     images = JobImageSerializer(many=True, read_only=True)
+    completions = CompletionSerializer(many=True, read_only=True)
     can_edit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    review = serializers.SerializerMethodField()
+    can_review = serializers.SerializerMethodField()
 
     class Meta(CustomerJobListSerializer.Meta):
         fields = CustomerJobListSerializer.Meta.fields + [
-            "description", "images", "can_edit", "can_cancel", "updated_at",
+            "description", "images", "completions", "can_edit", "can_cancel",
+            "review", "can_review", "completed_at", "updated_at",
         ]
         read_only_fields = fields
+
+    def get_review(self, job):
+        review = getattr(job, "review", None)
+        return ReviewSerializer(review, context=self.context).data if review else None
+
+    def get_can_review(self, job):
+        return (
+            job.status == JobRequest.Status.COMPLETED
+            and job.assigned_worker_id is not None
+            and getattr(job, "review", None) is None
+        )
 
     def get_can_cancel(self, job):
         return job.status in services.LIVE_STATUSES
@@ -123,12 +140,23 @@ class WorkerJobDetailSerializer(WorkerJobListSerializer):
     my_response = serializers.SerializerMethodField()
     can_respond = serializers.SerializerMethodField()
     is_assigned_to_me = serializers.SerializerMethodField()
+    can_submit_completion = serializers.SerializerMethodField()
+    completions = serializers.SerializerMethodField()
+    review = serializers.SerializerMethodField()
 
     class Meta(WorkerJobListSerializer.Meta):
         fields = WorkerJobListSerializer.Meta.fields + [
             "description", "images", "my_response", "can_respond", "is_assigned_to_me",
+            "can_submit_completion", "completions", "review", "completed_at",
         ]
         read_only_fields = fields
+
+    def get_review(self, job):
+        # The customer's feedback is shown to the worker who did the job, and to no other worker.
+        review = getattr(job, "review", None)
+        if review is None or not self.get_is_assigned_to_me(job):
+            return None
+        return ReviewSerializer(review, context=self.context).data
 
     def get_my_response(self, job):
         mine = getattr(job, "my_responses", None)
@@ -140,6 +168,15 @@ class WorkerJobDetailSerializer(WorkerJobListSerializer):
     def get_is_assigned_to_me(self, job):
         worker = self.context.get("worker")
         return bool(worker and job.assigned_worker_id == worker.pk)
+
+    def get_can_submit_completion(self, job):
+        return self.get_is_assigned_to_me(job) and job.status == JobRequest.Status.ACCEPTED
+
+    def get_completions(self, job):
+        # Only the assigned worker sees the completion history, never other workers.
+        if not self.get_is_assigned_to_me(job):
+            return []
+        return CompletionSerializer(job.completions.all(), many=True, context=self.context).data
 
 
 # --- requests: input --------------------------------------------------------------

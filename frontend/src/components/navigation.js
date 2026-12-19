@@ -22,6 +22,7 @@ export function getAdminUrl() {
 export function getNavLinks(user) {
   const links = [
     { label: 'Home', to: '/' },
+    { label: 'Find workers', to: '/workers', end: false },
     { label: 'How it works', to: '/#how-it-works' },
   ]
   if (!user) return links

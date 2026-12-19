@@ -61,8 +61,8 @@ class CustomerView(APIView):
     def detail(self, pk):
         job = (
             self.own_requests()
-            .select_related("skill__category", "assigned_worker")
-            .prefetch_related("images")
+            .select_related("skill__category", "assigned_worker", "review__customer")
+            .prefetch_related("images", "completions__images")
             .annotate(live_response_count=_live_responses())
             .get(pk=pk)
         )
@@ -88,8 +88,9 @@ def _live_responses():
 
 def worker_queryset(queryset, worker):
     """Attach the worker's own response (if any) so serializers need no extra queries."""
-    return queryset.select_related("skill__category", "assigned_worker").prefetch_related(
+    return queryset.select_related("skill__category", "assigned_worker", "review__customer").prefetch_related(
         "images",
+        "completions__images",
         Prefetch("responses", queryset=JobResponse.objects.filter(worker=worker), to_attr="my_responses"),
     )
 

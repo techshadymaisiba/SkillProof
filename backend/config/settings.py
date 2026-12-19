@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "workers",
     "portfolio",
     "jobs",
+    "reviews",
 ]
 
 MIDDLEWARE = [
@@ -147,6 +148,9 @@ REST_FRAMEWORK = {
         "job_create": "20/hour",
         "job_respond": "60/hour",
         "job_upload": "60/hour",
+        "job_review": "20/hour",
+        # Public directory: per IP, generous for browsing, a brake on scraping.
+        "directory": "120/minute",
     },
 }
 

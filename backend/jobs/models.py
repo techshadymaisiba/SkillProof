@@ -33,6 +33,8 @@ class JobRequest(models.Model):
         OPEN = "open", "Open"
         PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"
+        # The worker says the work is done; only the customer can confirm it.
+        AWAITING_CONFIRMATION = "awaiting_confirmation", "Awaiting confirmation"
         DECLINED = "declined", "Declined"
         CANCELLED = "cancelled", "Cancelled"
         COMPLETED = "completed", "Completed"
@@ -57,7 +59,9 @@ class JobRequest(models.Model):
         max_digits=10, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)]
     )
     request_type = models.CharField(max_length=10, choices=RequestType.choices)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.OPEN)
+    # Set only when the customer confirms delivery.
+    completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -153,3 +157,62 @@ class JobResponse(models.Model):
 
     def __str__(self):
         return f"{self.worker} -> {self.job_request}"
+
+
+def completion_image_path(instance, filename):
+    return f"job_completions/{instance.completion_id}/{filename}"
+
+
+class JobCompletion(models.Model):
+    """
+    One submission by the assigned worker saying the agreed work is finished.
+
+    A request can have several over time (the history): a rejected submission stays on
+    record, and the worker may submit again. Never edited after the customer responds.
+    """
+
+    class Status(models.TextChoices):
+        SUBMITTED = "submitted", "Awaiting the customer"
+        CONFIRMED = "confirmed", "Confirmed by the customer"
+        REJECTED = "rejected", "Rejected by the customer"
+
+    job_request = models.ForeignKey(JobRequest, on_delete=models.CASCADE, related_name="completions")
+    submitted_by = models.ForeignKey(
+        WorkerProfile, on_delete=models.PROTECT, related_name="completion_submissions"
+    )
+    description = models.TextField(validators=[validate_not_blank, MaxLengthValidator(2000)])
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.SUBMITTED)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    responded_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(blank=True, validators=[MaxLengthValidator(1000)])
+
+    class Meta:
+        ordering = ["-submitted_at", "-id"]
+        constraints = [
+            # Only one submission can be waiting for the customer at a time.
+            models.UniqueConstraint(
+                fields=["job_request"],
+                condition=Q(status="submitted"),
+                name="one_open_completion_per_request",
+            ),
+            # A request is confirmed at most once.
+            models.UniqueConstraint(
+                fields=["job_request"],
+                condition=Q(status="confirmed"),
+                name="one_confirmed_completion_per_request",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Completion of {self.job_request} ({self.status})"
+
+
+class JobCompletionImage(models.Model):
+    """Evidence photograph for a completion. Private storage, like other job photographs."""
+
+    completion = models.ForeignKey(JobCompletion, on_delete=models.CASCADE, related_name="images")
+    image = models.ImageField(upload_to=completion_image_path, storage=get_private_storage)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]

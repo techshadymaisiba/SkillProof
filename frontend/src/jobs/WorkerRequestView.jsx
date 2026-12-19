@@ -4,10 +4,13 @@ import { Link } from 'react-router-dom'
 import { parseApiError } from '../api/errors.js'
 import { respondToJob, updateMyResponse, withdrawMyResponse } from '../api/jobs.js'
 import { ErrorAlert, SuccessNotice } from '../components/ui/Feedback.jsx'
+import CompletionForm from './CompletionForm.jsx'
+import CompletionHistory from './CompletionHistory.jsx'
 import RequestPhotos from './RequestPhotos.jsx'
 import ResponseForm from './ResponseForm.jsx'
 import StatusBadge from './StatusBadge.jsx'
 import { budgetText, daysText, formatAmount, formatDate, formatStamp } from './jobUtils.js'
+import { ReviewItem } from '../reviews/ReviewList.jsx'
 
 function MyResponse({ response, canChange, onChanged, onNotice }) {
   const [editing, setEditing] = useState(false)
@@ -114,6 +117,46 @@ export default function WorkerRequestView({ job, onJobChanged, notice: initialNo
       <p className="sp-job-description">{job.description}</p>
       <RequestPhotos images={job.images} />
 
+      {job.is_assigned_to_me && !live && (
+        <section aria-labelledby="delivery-title" className="mt-5">
+          <h2 id="delivery-title" className="sp-section-title">Delivering this job</h2>
+          {job.can_submit_completion && (
+            <>
+              {(job.completions ?? []).length > 0 && (
+                <p className="sp-job-meta">The customer did not accept your last submission. Put it right, then submit again.</p>
+              )}
+              <CompletionForm
+                jobId={job.id}
+                onSubmitted={(completion) => {
+                  onJobChanged({
+                    ...job,
+                    status: 'awaiting_confirmation',
+                    status_label: 'Awaiting confirmation',
+                    can_submit_completion: false,
+                    completions: [completion, ...(job.completions ?? [])],
+                  })
+                  setNotice('Your work was sent to the customer to confirm.')
+                }}
+              />
+            </>
+          )}
+          {job.status === 'awaiting_confirmation' && (
+            <p><strong>Waiting for the customer to confirm.</strong> Only they can mark the job completed.</p>
+          )}
+          {job.status === 'completed' && (
+            <p><strong>The customer confirmed this job{job.completed_at ? ` on ${formatStamp(job.completed_at)}` : ''}.</strong></p>
+          )}
+          <CompletionHistory completions={job.completions} />
+          {job.review && (
+            <section aria-label="Customer feedback" className="mt-4">
+              <h3 className="sp-section-title">Customer feedback</h3>
+              <ul className="sp-review-list list-unstyled"><ReviewItem review={job.review} /></ul>
+            </section>
+          )}
+        </section>
+      )}
+
+      {(job.my_response || !(job.is_assigned_to_me && !live)) && (
       <section aria-labelledby="respond-title" className="mt-5">
         <h2 id="respond-title" className="sp-section-title">{job.my_response ? 'Your response' : 'Respond to this request'}</h2>
         {job.my_response ? (
@@ -130,6 +173,7 @@ export default function WorkerRequestView({ job, onJobChanged, notice: initialNo
           <p className="sp-empty-text">This request is {job.status_label.toLowerCase()} and no longer takes responses.</p>
         )}
       </section>
+      )}
     </div>
   )
 }

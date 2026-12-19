@@ -9,22 +9,29 @@ Request status:
     OPEN (open requests) / PENDING (direct requests)  --accept a response-->  ACCEPTED
     OPEN / PENDING  --cancel-->  CANCELLED
     PENDING (direct)  --customer declines the only response-->  DECLINED
-    COMPLETED is reserved for a later phase; nothing here sets it.
+    ACCEPTED --worker submits completion--> AWAITING_CONFIRMATION
+    AWAITING_CONFIRMATION --customer confirms--> COMPLETED   (the only way to COMPLETED)
+    AWAITING_CONFIRMATION --customer rejects, with a reason--> ACCEPTED (worker may resubmit)
+    Nothing happens automatically: a request stays awaiting confirmation until the customer
+    responds. There is no timeout.
 Response status:
     PENDING  --accept--> ACCEPTED, --decline--> DECLINED, --withdraw--> WITHDRAWN
     Anything else is final.
 """
 
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.choices import AccountStatus, Role
 from workers.models import WorkerProfile
 
-from .models import JobRequest, JobResponse
+from .constants import MAX_COMPLETION_IMAGES
+from .models import JobCompletion, JobCompletionImage, JobRequest, JobResponse
 
 Status = JobRequest.Status
 RStatus = JobResponse.Status
 RequestType = JobRequest.RequestType
+CStatus = JobCompletion.Status
 
 # A request still waiting for a worker; only these can be edited, cancelled or responded to.
 LIVE_STATUSES = (Status.OPEN, Status.PENDING)
@@ -199,3 +206,72 @@ def decline_response(request_id, response_id):
         job.status = Status.DECLINED
         job.save(update_fields=["status", "updated_at"])
     return job, response
+
+
+# --- completion -------------------------------------------------------------------
+
+
+@transaction.atomic
+def submit_completion(request_id, worker, description, images=()):
+    """The assigned worker says the agreed work is finished. Waits for the customer."""
+    job = _lock_request(request_id)
+    if job.assigned_worker_id != worker.pk:
+        raise JobRuleError("Only the worker assigned to this request can submit it as complete.")
+    if job.status == Status.AWAITING_CONFIRMATION:
+        raise JobRuleError("This work is already waiting for the customer to confirm it.")
+    if job.status == Status.COMPLETED:
+        raise JobRuleError("This request is already completed.")
+    if job.status != Status.ACCEPTED:
+        raise JobRuleError(f"A {job.get_status_display().lower()} request cannot be submitted as complete.")
+    if len(images) > MAX_COMPLETION_IMAGES:
+        raise JobRuleError(f"You can attach at most {MAX_COMPLETION_IMAGES} photographs.")
+    completion = JobCompletion.objects.create(job_request=job, submitted_by=worker, description=description)
+    for image in images:
+        JobCompletionImage.objects.create(completion=completion, image=image)
+    job.status = Status.AWAITING_CONFIRMATION
+    job.save(update_fields=["status", "updated_at"])
+    return completion
+
+
+def _lock_submission(request_id):
+    """The request and its waiting submission, both locked. Only a waiting one can be answered."""
+    job = _lock_request(request_id)
+    if job.status != Status.AWAITING_CONFIRMATION:
+        raise JobRuleError("This request is not waiting for confirmation.")
+    completion = job.completions.select_for_update().filter(status=CStatus.SUBMITTED).first()
+    if completion is None:  # cannot happen through the API; guards against inconsistent data
+        raise JobRuleError("There is no submission waiting for confirmation.")
+    return job, completion
+
+
+@transaction.atomic
+def confirm_completion(request_id):
+    """The customer confirms the agreed work was delivered. The only way a job becomes COMPLETED."""
+    job, completion = _lock_submission(request_id)
+    now = timezone.now()
+    completion.status = CStatus.CONFIRMED
+    completion.responded_at = now
+    completion.save(update_fields=["status", "responded_at"])
+    job.status = Status.COMPLETED
+    job.completed_at = now
+    job.save(update_fields=["status", "completed_at", "updated_at"])
+    return job, completion
+
+
+@transaction.atomic
+def reject_completion(request_id, reason):
+    """The customer says the work was not delivered. The job returns to ACCEPTED so the
+    worker can put it right and submit again; the rejected submission stays on record."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise JobRuleError("Say what is incomplete or was not delivered.")
+    if len(reason) > 1000:
+        raise JobRuleError("Keep the reason to 1000 characters or fewer.")
+    job, completion = _lock_submission(request_id)
+    completion.status = CStatus.REJECTED
+    completion.responded_at = timezone.now()
+    completion.rejection_reason = reason
+    completion.save(update_fields=["status", "responded_at", "rejection_reason"])
+    job.status = Status.ACCEPTED
+    job.save(update_fields=["status", "updated_at"])
+    return job, completion

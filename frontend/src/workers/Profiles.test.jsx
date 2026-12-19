@@ -363,7 +363,11 @@ describe('public worker profile', () => {
     expect(document.body).not.toHaveTextContent('+254712345678')
     expect(document.body).not.toHaveTextContent('juma@example.com')
     expect(screen.queryByRole('link', { name: /edit profile/i })).not.toBeInTheDocument()
-    expect(screen.queryByText(/review|rating|verified|completed jobs|% /i)).not.toBeInTheDocument()
+    // An unreviewed worker shows no rating at all: no stars, no number, no badge.
+    expect(await screen.findByText('No reviews yet.')).toBeInTheDocument()
+    expect(screen.getByText('No ratings yet.')).toBeInTheDocument()
+    expect(document.querySelector('.sp-stars')).toBeNull()
+    expect(screen.queryByText(/verified badge|% /i)).not.toBeInTheDocument()
   })
 
   it('shows customers the public version without any editing', async () => {

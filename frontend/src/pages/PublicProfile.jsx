@@ -9,6 +9,8 @@ import { EmptyState, ErrorAlert, Loading } from '../components/ui/Feedback.jsx'
 import Avatar from '../workers/Avatar.jsx'
 import AvailabilityBadge from '../workers/AvailabilityBadge.jsx'
 import SelectedWork from '../portfolio/SelectedWork.jsx'
+import RatingSummary from '../reviews/RatingSummary.jsx'
+import ReviewList from '../reviews/ReviewList.jsx'
 import SkillsList from '../skills/SkillsList.jsx'
 import { formatExperience } from '../workers/profileForm.js'
 
@@ -84,6 +86,7 @@ export default function PublicProfile() {
             <li><i className="bi bi-briefcase" aria-hidden="true"></i> {formatExperience(profile.years_of_experience)} of experience</li>
             <li><AvailabilityBadge status={profile.availability_status} label={profile.availability_label} /></li>
           </ul>
+          <p className="mb-0"><RatingSummary average={profile.rating_average} count={profile.rating_count} /></p>
         </div>
       </header>
 
@@ -98,6 +101,12 @@ export default function PublicProfile() {
 
           <SkillsList groups={profile.skills ?? []} />
           <SelectedWork workerId={profile.id} />
+
+          <section aria-labelledby="reviews-title" className="mt-5">
+            <h2 id="reviews-title" className="sp-section-title">Customer reviews</h2>
+            <p className="sp-job-meta">Written only by customers whose completed jobs this worker did through SkillProof.</p>
+            <ReviewList workerId={profile.id} />
+          </section>
         </section>
 
         <aside className="col-lg-4" aria-labelledby="details-title">

@@ -5,6 +5,7 @@ import { parseApiError } from '../api/errors.js'
 import { acceptResponse, cancelJob, declineResponse, getJobResponses, updateJob } from '../api/jobs.js'
 import { useResource } from '../api/useResource.js'
 import { ErrorAlert, Loading, SuccessNotice } from '../components/ui/Feedback.jsx'
+import CustomerDelivery from './CustomerDelivery.jsx'
 import RequestDetailsFields from './RequestDetailsFields.jsx'
 import RequestPhotos from './RequestPhotos.jsx'
 import StatusBadge from './StatusBadge.jsx'
@@ -207,7 +208,7 @@ export default function CustomerRequestView({ job, onJobChanged, notice: initial
             {job.request_type === 'direct' && job.assigned_worker && (
               <div className="sp-dl-row"><dt>Sent to</dt><dd><Link to={`/workers/${job.assigned_worker.id}`}>{job.assigned_worker.professional_name}</Link></dd></div>
             )}
-            {job.request_type === 'open' && job.status === 'accepted' && job.assigned_worker && (
+            {job.request_type === 'open' && !['open', 'pending', 'cancelled', 'declined'].includes(job.status) && job.assigned_worker && (
               <div className="sp-dl-row"><dt>Worker</dt><dd><Link to={`/workers/${job.assigned_worker.id}`}>{job.assigned_worker.professional_name}</Link></dd></div>
             )}
             <div className="sp-dl-row"><dt>Created</dt><dd>{formatStamp(job.created_at)}</dd></div>
@@ -232,6 +233,7 @@ export default function CustomerRequestView({ job, onJobChanged, notice: initial
         </>
       )}
 
+      <CustomerDelivery job={job} onJobChanged={onJobChanged} onNotice={setNotice} />
       <Responses job={job} onJobChanged={onJobChanged} onNotice={setNotice} />
     </div>
   )

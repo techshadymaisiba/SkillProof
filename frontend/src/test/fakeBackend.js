@@ -80,7 +80,13 @@ export function createFakeBackend() {
     location: p.location,
     profile_photo: p.profile_photo,
   })
-  const publicProfile = (p) => ({ ...baseProfile(p), skills: groupSkills(p.owner) })
+  // Nobody is reviewed unless a test says so: no rating, never an invented one.
+  const publicProfile = (p) => ({
+    ...baseProfile(p),
+    skills: groupSkills(p.owner),
+    rating_average: p.rating_average ?? null,
+    rating_count: p.rating_count ?? 0,
+  })
   const privateProfile = (p) => ({
     ...baseProfile(p),
     phone_number: p.phone_number,
@@ -566,6 +572,18 @@ export function createFakeBackend() {
     }
     if (url === '/skills/categories/' || url === '/skills/' || url.startsWith('/workers/me/skills/')) {
       return handleSkills(config, method, url, body, auth)
+    }
+
+    // Public reviews of a worker: empty unless a test registers its own handler first.
+    const reviews = apiPath.match(/^\/workers\/(\d+)\/reviews\/$/)
+    if (reviews) {
+      for (const handler of extraHandlers) {
+        const result = handler(config, method, apiPath, body, auth)
+        if (result) return result
+      }
+      const owner = [...profiles.values()].find((p) => String(p.id) === reviews[1])
+      if (!owner) return respond(config, 404, { detail: 'Worker not found.' })
+      return respond(config, 200, { count: 0, next: null, previous: null, results: [] })
     }
 
     const workers = url.match(/^\/workers\/(me|\d+)\/$/)

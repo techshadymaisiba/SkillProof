@@ -23,6 +23,7 @@ from accounts.validators import (
 )
 
 from portfolio.images import ImageRejected, process_upload
+from reviews.stats import rating_fields
 from skills.models import Skill, SkillCategory
 from skills.serializers import CategoryBriefSerializer, SkillBriefSerializer
 
@@ -159,6 +160,15 @@ class PublicWorkerProfileSerializer(serializers.ModelSerializer):
     location = serializers.CharField(source="user.account.location", read_only=True)
     profile_photo = serializers.ImageField(source="user.account.profile_photo", read_only=True)
     skills = serializers.SerializerMethodField()
+    rating_average = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
+
+    def get_rating_average(self, profile):
+        # None (not 0, not 5) when nobody has reviewed this worker; the page says "No ratings yet."
+        return rating_fields(profile)[0]
+
+    def get_rating_count(self, profile):
+        return rating_fields(profile)[1]
 
     def get_skills(self, profile):
         # worker_skills is prefetched by the view, so this adds no queries per profile.
@@ -177,6 +187,49 @@ class PublicWorkerProfileSerializer(serializers.ModelSerializer):
             "location",
             "profile_photo",
             "skills",
+            "rating_average",
+            "rating_count",
+        ]
+        read_only_fields = fields
+
+
+class DirectoryWorkerSerializer(serializers.ModelSerializer):
+    """
+    One card in the public directory. A strict subset of the public profile: no bio, no
+    contact details, no account information, and no portfolio (private projects stay private).
+    """
+
+    availability_label = serializers.CharField(source="get_availability_status_display", read_only=True)
+    location = serializers.CharField(source="user.account.location", read_only=True)
+    profile_photo = serializers.ImageField(source="user.account.profile_photo", read_only=True)
+    skills = serializers.SerializerMethodField()
+    rating_average = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
+
+    def get_skills(self, profile):
+        # worker_skills is prefetched by the view; names only, capped so a card stays small.
+        return [ws.skill.name for ws in profile.worker_skills.all()][:6]
+
+    def get_rating_average(self, profile):
+        return rating_fields(profile)[0]
+
+    def get_rating_count(self, profile):
+        return rating_fields(profile)[1]
+
+    class Meta:
+        model = WorkerProfile
+        fields = [
+            "id",
+            "professional_name",
+            "headline",
+            "years_of_experience",
+            "availability_status",
+            "availability_label",
+            "location",
+            "profile_photo",
+            "skills",
+            "rating_average",
+            "rating_count",
         ]
         read_only_fields = fields
 

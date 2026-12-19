@@ -33,3 +33,21 @@ export const withdrawMyResponse = (id) => api.post(`/jobs/responses/${id}/withdr
 
 // --- both: the backend decides what each role may see ---
 export const getJob = (id) => api.get(`/jobs/${id}/`).then((r) => r.data)
+
+// --- completion and reviews (Phase 11) ---
+/** Worker submits finished work: multipart with a description and up to five photographs. -> the submission */
+export function submitCompletion(jobId, { description, files = [] }) {
+  const body = new FormData()
+  body.append('description', description)
+  for (const file of files) body.append('images', file)
+  return api
+    .post(`/jobs/${jobId}/completion/`, body, { headers: { 'Content-Type': 'multipart/form-data' } })
+    .then((r) => r.data)
+}
+/** Customer confirms / rejects the submission. Both return the customer's request as it is afterwards. */
+export const confirmCompletion = (jobId) => api.post(`/jobs/${jobId}/completion/confirm/`).then((r) => r.data)
+export const rejectCompletion = (jobId, reason) =>
+  api.post(`/jobs/${jobId}/completion/reject/`, { reason }).then((r) => r.data)
+/** Customer reviews a completed job (rating 1-5 and a comment), or edits their review. */
+export const createReview = (jobId, payload) => api.post(`/jobs/${jobId}/review/`, payload).then((r) => r.data)
+export const updateReview = (jobId, payload) => api.patch(`/jobs/${jobId}/review/`, payload).then((r) => r.data)

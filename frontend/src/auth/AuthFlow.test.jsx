@@ -472,15 +472,15 @@ describe('role-based navigation', () => {
   const link = (user) => getNavLinks(user).map((l) => l.label)
 
   it('shows visitors only public links', () => {
-    expect(link(null)).toEqual(['Home', 'How it works'])
+    expect(link(null)).toEqual(['Home', 'Find workers', 'How it works'])
   })
 
   it('gives each signed-in role only its own links', () => {
     expect(link({ role: ROLES.WORKER })).toEqual([
-      'Home', 'How it works', 'My Profile', 'My Portfolio',
+      'Home', 'Find workers', 'How it works', 'My Profile', 'My Portfolio',
       'Available Requests', 'Requests Sent to Me', 'My Responses', 'Account',
     ])
-    expect(link({ role: ROLES.CUSTOMER })).toEqual(['Home', 'How it works', 'My Requests', 'Create Request', 'Account'])
+    expect(link({ role: ROLES.CUSTOMER })).toEqual(['Home', 'Find workers', 'How it works', 'My Requests', 'Create Request', 'Account'])
   })
 
   it('adds the Django Admin link for administrators only', () => {

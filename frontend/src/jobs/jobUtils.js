@@ -2,7 +2,7 @@
 // these only give people quick feedback.
 import { PHOTO_TYPES, todayISO } from '../portfolio/projectForm.js'
 
-export const LIMITS = Object.freeze({ title: 120, description: 2000, location: 100, message: 1500, images: 5, photo_mb: 5 })
+export const LIMITS = Object.freeze({ title: 120, description: 2000, location: 100, message: 1500, images: 5, photo_mb: 5, completion: 2000, reason: 1000, review: 1500 })
 
 export { formatDate, todayISO } from '../portfolio/projectForm.js'
 
@@ -87,4 +87,28 @@ export function photoProblem(file) {
   if (!PHOTO_TYPES.includes(file.type)) return `${file.name}: only JPG, PNG or WebP photographs can be used.`
   if (file.size > LIMITS.photo_mb * 1024 * 1024) return `${file.name}: each photograph must be ${LIMITS.photo_mb} MB or smaller.`
   return null
+}
+
+/** The worker's "I have finished" form. */
+export function validateCompletion(values) {
+  const errors = {}
+  if (!values.description.trim()) errors.description = 'Describe the work you did.'
+  else if (values.description.length > LIMITS.completion) errors.description = tooLong(LIMITS.completion)
+  return errors
+}
+
+/** The customer's reason for saying work is not finished. */
+export function validateRejection(reason) {
+  if (!reason.trim()) return 'Tell the worker what is not finished.'
+  if (reason.length > LIMITS.reason) return tooLong(LIMITS.reason)
+  return null
+}
+
+/** The customer's review: a whole-number rating from 1 to 5 and a short written review. */
+export function validateReview(values) {
+  const errors = {}
+  if (!Number.isInteger(values.rating) || values.rating < 1 || values.rating > 5) errors.rating = 'Choose a rating from 1 to 5.'
+  if (!values.comment.trim()) errors.comment = 'Write a short review.'
+  else if (values.comment.length > LIMITS.review) errors.comment = tooLong(LIMITS.review)
+  return errors
 }

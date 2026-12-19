@@ -464,11 +464,17 @@ class PublicProfileTests(ProfileApiTestCase):
         allowed = {
             "id", "professional_name", "headline", "bio", "years_of_experience",
             "availability_status", "availability_label", "location", "profile_photo", "skills",
+            "rating_average", "rating_count",
         }
         self.assertEqual(set(response.data), allowed)
         body = response.content.decode()
         for secret in ("+254712345678", "juma@example.com", "username", "password", "account_status"):
             self.assertNotIn(secret, body)
+
+    def test_unreviewed_worker_has_no_rating_not_a_made_up_one(self):
+        response = self.client.get(self.public_url(self.profile))
+        self.assertIsNone(response.data["rating_average"])
+        self.assertEqual(response.data["rating_count"], 0)
 
     def test_nonexistent_profile_is_404(self):
         response = self.client.get(reverse("worker-profile-public", args=[99999]))
